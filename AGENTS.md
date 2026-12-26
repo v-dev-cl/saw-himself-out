@@ -69,7 +69,7 @@ The last line is `SETUP_OK` or `SETUP_FAILED`. Without `-Tests` it runs all of t
 | `import` | Brings them into Unreal, and makes the materials | 1.5 to 2.5 minutes |
 | `clothes` | Dresses Tom and the deputies | 0.5 minutes |
 | `house` | Builds the level, and works out where Tom can walk | 0.5 minutes |
-| `tests` | Plays the tests | 5 minutes for all, under 1 for a few |
+| `tests` | Plays the tests | 6 minutes for all, under 1 for a few |
 | `pictures` | Takes pictures of every room, in `Saved\Views`. Look at them | 1 minute |
 
 **The floor plan checks** need no Unreal, and take seconds: `python -m unittest discover -s Tools`. Without Python, use the one inside Blender:
