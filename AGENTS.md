@@ -18,13 +18,15 @@ powershell -ExecutionPolicy Bypass -File Tools\setup.ps1
 1. Run it with `-Check` first. It changes nothing, and lists what the PC still needs.
 2. **Ask the person to install what is missing.** Unreal, Visual Studio and Blender are large, and have licenses that only they can accept. Unreal
    comes from the Epic Games launcher, which needs a free account.
-3. Run it without `-Check`, **in the background: it takes 15 minutes on a fast laptop, and longer on others.** It downloads 400 MB, copies some files from the person's own Unreal, and
-   ends with every test. If it stops, fix the reason and run it again: it carries on where it was.
+3. Run it without `-Check`, **in the background: it takes 15 minutes on a fast laptop, and longer on others.** It downloads 400 MB,
+   copies some files from the person's own Unreal, and ends with every test. If it stops, fix the reason and run it again: it carries on where it was.
 4. Look for `SETUP_OK` in the last line. `SETUP_FAILED` says which log to read. The logs are in `Saved\Setup`.
 
 It needs Windows. On a Mac, on Linux or in the cloud you can still edit the code and run the floor plan checks, but not build or run the game.
 
 ## Where things are
+
+`Night/`, `Player/`, `UI/`, `World/` and `Checks/` are in `Source/SawHimselfOut`. The last column is what to give `Tools\setup.ps1` afterwards.
 
 | To change | Look in | Then |
 |---|---|---|
@@ -68,7 +70,7 @@ The last line is `SETUP_OK` or `SETUP_FAILED`. Without `-Tests` it runs all of t
 | `clothes` | Dresses Tom and the deputies | 0.5 minutes |
 | `house` | Builds the level, and works out where Tom can walk | 0.5 minutes |
 | `tests` | Plays the tests | 5 minutes for all, under 1 for a few |
-| `pictures` | Takes pictures of every room, in `Saved\Views`. Look at them | under 1 minute |
+| `pictures` | Takes pictures of every room, in `Saved\Views`. Look at them | 1 minute |
 
 **The floor plan checks** need no Unreal, and take seconds: `python -m unittest discover -s Tools`. Without Python, use the one inside Blender:
 `& "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" -m unittest discover -s Tools`
