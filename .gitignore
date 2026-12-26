@@ -8,6 +8,7 @@ Saved/
 *.slnx
 __pycache__/
 Builds/
-# The game's files, which are not public.
-Art/
+# Made by Tools/setup.ps1. Some of it is Epic's, so it must never be added here.
+Art/*
+!Art/Pictures/
 Content/
