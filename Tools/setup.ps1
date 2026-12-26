@@ -4,9 +4,12 @@
 #   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Check       only look whether this PC has what it needs
 #   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -From house  do this step and the ones after it again
 #
+# Also: -Engine and -Blender say where those are, -NoTests leaves the tests out, and -UnrealArguments is given to Unreal as it is.
+# For example -UnrealArguments "-DDC=Warm" keeps what Unreal prepares apart from its usual cache, like on a new PC.
+#
 # The steps: download, mannequin, compile, faces, models, heads, import, clothes, house, tests.
 # Each one writes its log to Saved\Setup. The last line is SETUP_OK or SETUP_FAILED.
-param([string]$Engine, [string]$Blender, [string]$From, [switch]$Check, [switch]$NoTests)
+param([string]$Engine, [string]$Blender, [string]$From, [string]$UnrealArguments, [switch]$Check, [switch]$NoTests)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $project = "$root\SawHimselfOut.uproject"
@@ -45,7 +48,7 @@ function Start-Blender([string]$Name, [string]$Script, [string]$Rest = "") {
 }
 
 function Start-Unreal([string]$Name, [string]$Arguments) {
-    Start-Tool $Name "$Engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "`"$project`" $Arguments -unattended -nosplash -nopause -RenderOffscreen -stdout -FullStdOutLogOutput"
+    Start-Tool $Name "$Engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "`"$project`" $Arguments -unattended -nosplash -nopause -RenderOffscreen -stdout -FullStdOutLogOutput $UnrealArguments"
 }
 
 # What this PC needs
