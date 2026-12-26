@@ -1,7 +1,7 @@
 # Saw Himself Out
 
 A short first-person horror game about a man who was too polite. One house, one night, two endings.
-Made with Unreal Engine 5.9 for Windows, as a proof of concept.
+Made with Unreal Engine 5.9 for Windows. It's a proof of concept made with an AI, not a full game in the making.
 
 ![The start screen: a house at night, with a man standing in the lit window](pictures/title.jpg)
 
@@ -9,6 +9,8 @@ October 2011. It's Ellen's last night in her late father's house. The boxes are 
 Then a man texts. He'd like to come and see it tonight.
 
 **[Get the game on itch.io](https://v-dev-cl.itch.io/saw-himself-out)** (free, 64-bit Windows, a graphics card with DirectX 12)
+
+**[Watch the demo video](https://youtu.be/QC0W9JEncis)** (a minute and a half, filmed in the game)
 
 | | |
 |---|---|
