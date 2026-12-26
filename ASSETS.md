@@ -1,6 +1,7 @@
 # Where everything came from
 
-This is about the finished game. **None of these files are in the public repository,** which has only the code, scripts, documents and pictures.
+This is about the finished game. **None of these files are in the public repository.** `Tools/setup.ps1`
+downloads them, copies them from your own Unreal, or makes them. `Tools/sources.json` has the exact address and checksum of every download.
 
 ## Poly Haven
 

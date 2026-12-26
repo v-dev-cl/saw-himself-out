@@ -19,14 +19,14 @@ Then a man texts. He'd like to come and see it tonight.
 
 ## What is in this repository
 
-The code, the scripts and the design documents. **You can read it and compile it, but you can't play it from here.** The level, models,
-textures and sounds are left out, because they take 1.2 GB and some of them are Epic's and can't be shared as files.
+The code, the scripts and the design documents. The level, models, textures and sounds are not here, because they take 1.2 GB and some of them
+are Epic's and can't be shared as files. **One script builds them on your PC:** see [Build it and change it](#build-it-and-change-it).
 
 | Folder | What it holds |
 |---|---|
 | [Source](Source/SawHimselfOut) | The game, in C++ |
-| [Tools](Tools) | Python scripts that build the house, the models, the music and the sounds |
-| [design](design) | The design, every line of the story, and how to work on the full project |
+| [Tools](Tools) | Scripts that set everything up and build the house, the models, the music and the sounds |
+| [design](design) | The design, every line of the story, and how to work on the project |
 | [pictures](pictures) | Pictures of the game |
 
 ## Where to look first
@@ -48,21 +48,38 @@ textures and sounds are left out, because they take 1.2 GB and some of them are 
 |---|---|---|
 | ![Rooms made of plain boxes](pictures/grew-1-grey-box.jpg) | ![The same rooms with simple furniture](pictures/grew-2-furnished.jpg) | ![The same rooms with scanned furniture and old wallpaper](pictures/grew-3-realistic.jpg) |
 
-## Try the code
+## Build it and change it
 
-The floor plan checks need only Python 3:
+**You need** a Windows PC with a good graphics card, DISK_SIZE of free space on top of the programs, and these three:
 
+- [Unreal Engine 5.9](https://www.unrealengine.com/download), from the Epic Games launcher. It needs a free Epic account.
+- [Visual Studio](https://visualstudio.microsoft.com/downloads/) with the workload *Game development with C++*. The free Community edition works.
+- [Blender 5.3](https://www.blender.org/download/)
+
+Then download this repository, open PowerShell in its folder, and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Check
+powershell -ExecutionPolicy Bypass -File Tools\setup.ps1
 ```
-python -m unittest discover -s Tools
-```
 
-To compile the game code, install Unreal Engine 5.9 and Visual Studio with C++ for games, then run this with your own paths:
+The first line only tells you what is missing. The second builds the game, which took SETUP_TIME on an RTX 3080 laptop. It downloads the free scans
+and recordings from their own sites, copies the faces and walk animations from your own Unreal, makes everything else, and plays the
+game's tests. If it stops, fix what it says and run it again. When it says `SETUP_OK`, open `SawHimselfOut.uproject` and press Play.
 
-```
-"UE\Engine\Build\BatchFiles\Build.bat" SawHimselfOutEditor Win64 Development "-Project=FULL\PATH\SawHimselfOut.uproject"
-```
+### With an AI assistant
 
-The other 28 tests need the full project. [design/workflow.md](design/workflow.md) explains them.
+Any assistant that can run commands on your PC can do most of this, for example Claude Code or Codex. Install the three programs yourself, open the
+assistant in the folder of this repository, and ask for what you want:
+
+> Read AGENTS.md, set the game up, and tell me when I can play it. Then make the flashlight last twice as long.
+
+[AGENTS.md](AGENTS.md) tells it how to set up, where things are, how to check its work and what not to touch. An assistant in a web page can
+read the code and suggest changes, but it can't build or run the game.
+
+### Without Unreal
+
+The floor plan checks need only Python 3: `python -m unittest discover -s Tools`
 
 ## Made with AI
 
@@ -82,7 +99,7 @@ This game uses Unreal® Engine. Unreal® is a trademark or registered trademark 
 ## License
 
 - **Code and scripts:** [MIT](LICENSE). Use them for anything.
-- **Story, characters, dialogue, design documents and pictures:** all rights reserved, also where they appear inside the code. See
-  [LICENSE-STORY.md](LICENSE-STORY.md).
+- **Story, characters, dialogue, design documents and pictures:** change them for yourself, but don't sell them or use them in another game. This
+  is also true where they appear inside the code. See [LICENSE-STORY.md](LICENSE-STORY.md).
 
 Unreal Engine has its own license from Epic Games.

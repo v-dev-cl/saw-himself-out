@@ -1,7 +1,7 @@
 # Working on the full project
 
-These are the notes for the full project, which also has the folders `Content` (the level, models, textures and sounds as Unreal files) and
-`Art` (what they were made from). **Neither is in the public repository,** so most of this won't run there. The floor plan checks do.
+These notes need the finished project. [Tools/setup.ps1](../Tools/setup.ps1) builds it, as the [README](../README.md) explains. It makes two
+folders that are not in the repository: `Content` (the level, models, textures and sounds as Unreal files) and `Art` (what they are made from).
 
 ## Change things without code
 
@@ -66,16 +66,22 @@ speed in each place.
 
 ## Rebuild the house
 
-`Tools/house_layout.py` is the floor plan, the furniture and the lamps. After changing it, run these in order, with the
-editor closed. They replace the whole level, so stop using them once the level is edited by hand.
+`Tools/house_layout.py` is the floor plan, the furniture and the lamps. After changing it, close the editor and run the
+setup again from the right step. It replaces the whole level, so stop using it once the level is edited by hand.
 
-| Step | How |
+`Tools\setup.ps1 -From <step>` does the first of these that you need, and everything after it.
+
+| Step | What it does |
 |---|---|
-| 1. Bring in changed models, sounds or textures from `Art` | `-ExecutePythonScript=` with `Tools/import_assets.py` |
-| 2. Dress Tom and the deputies again, only if step 1 remade the materials | `-EnablePlugins=GeometryScripting -ExecutePythonScript=` with `Tools/dress_tom.py`. Look for three lines with `DRESS_OK` |
-| 3. Build the level | `-ExecutePythonScript=` with `Tools/build_house.py` |
-| 4. Work out where Tom can walk | `-ExecCmds="py ..."` with `Tools/bake_navigation.py`. Look for `NAV_OK` |
+| `models` | Makes the models, the music and the sounds in `Art`, with Blender |
+| `heads` | Makes the three heads in `Art`, with Blender |
+| `import` | Brings `Art` into Unreal, and makes the materials again |
+| `clothes` | Dresses Tom and the deputies |
+| `house` | Builds the level from `house_layout.py`, and works out where Tom can walk |
+| `tests` | Plays all the tests |
 
-These make what is in `Art`. Run them in Blender: `Tools/make_models.py`, `make_heads.py`, `make_forest.py`, `make_music.py`, `make_sounds.py`, and
-`cut_recordings.py` right after `make_sounds.py`.
+Each script says at the top how to run it by itself. To bring in only a few changed models, set `SHO_ONLY=Hat,Coat` before `import_assets.py`.
+
+These make what is in `Art`: `Tools/make_models.py`, `make_forest.py`, `make_heads.py`, `make_music.py`, `make_sounds.py`, and `cut_recordings.py`
+right after `make_sounds.py`.
 [ASSETS.md](../ASSETS.md) says where everything came from.

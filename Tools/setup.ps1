@@ -11,6 +11,7 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $project = "$root\SawHimselfOut.uproject"
 $work = "$root\Saved\Setup"
+$scripts = "$root\Tools".Replace("\", "/")  # Unreal reads a backslash in these as the start of a special character.
 $steps = "download", "mannequin", "compile", "faces", "models", "heads", "import", "clothes", "house", "tests"
 
 function Stop-Setup([string]$Why) {
@@ -31,7 +32,8 @@ function Complete-Tool($Tool, [string]$Wanted, [int]$Times = 1) {
     $log = "$work\$($Tool.Name).log"
     $found = @(Select-String -Path $log -Pattern "$Wanted.*" -CaseSensitive | ForEach-Object { $_.Matches[0].Value } | Select-Object -Unique)
     if ($found.Count -lt $Times) {
-        $clues = Select-String -Path $log, "$work\$($Tool.Name).errors.log" -Pattern "Error:|error [A-Z]+\d+|Traceback|Fatal error" | Select-Object -First 8
+        $clues = Select-String -Path $log, "$work\$($Tool.Name).errors.log" -Pattern "Error:|error [A-Z]+\d+|Traceback|Fatal error" |
+            Where-Object { $_.Line -notmatch "CDO Constructor" } | Select-Object -First 8  # Those are files that a later step makes.
         $clues | ForEach-Object { Write-Output ("    " + $_.Line.Trim()) }
         Stop-Setup "in $($Tool.Name), exit code $($Tool.Process.ExitCode). It never said $Wanted. The whole story is in $log"
     }
@@ -114,7 +116,7 @@ $do = @{
         $build = Start-Tool "compile" "$env:ComSpec" "/c `"`"$Engine\Engine\Build\BatchFiles\Build.bat`" SawHimselfOutEditor Win64 Development `"-Project=$project`" -WaitMutex`""
         Complete-Tool $build "Result: Succeeded"
     }
-    faces     = { Complete-Tool (Start-Unreal "faces" "-EnablePlugins=MetaHuman,MetaHumanCharacter -ExecutePythonScript=`"$root\Tools\export_faces.py`"") "FACES_OK" }
+    faces     = { Complete-Tool (Start-Unreal "faces" "-EnablePlugins=MetaHuman,MetaHumanCharacter -ExecutePythonScript=`"$scripts/export_faces.py`"") "FACES_OK" }
     models    = {
         $models = Start-Blender "models" "make_models.py" $modelArguments
         $forest = Start-Blender "forest" "make_forest.py" $modelArguments
@@ -129,12 +131,11 @@ $do = @{
     import    = {
         # Unreal crashes if the materials are rewritten while the game's classes use them, so they start from nothing.
         if (Test-Path "$root\Content\Materials") { Remove-Item -Recurse -Force "$root\Content\Materials" }
-        Complete-Tool (Start-Unreal "import" "-ExecutePythonScript=`"$root\Tools\import_assets.py`"") "IMPORT_OK"
+        Complete-Tool (Start-Unreal "import" "-ExecutePythonScript=`"$scripts/import_assets.py`"") "IMPORT_OK"
     }
-    clothes   = { Complete-Tool (Start-Unreal "clothes" "-EnablePlugins=GeometryScripting -ExecutePythonScript=`"$root\Tools\dress_tom.py`"") "DRESS_OK" 3 }
+    clothes   = { Complete-Tool (Start-Unreal "clothes" "-EnablePlugins=GeometryScripting -ExecutePythonScript=`"$scripts/dress_tom.py`"") "DRESS_OK" 3 }
     house     = {
-        $tools = "$root\Tools".Replace("\", "/")
-        $house = Start-Unreal "house" "-ExecCmds=`"py $tools/build_house.py, py $tools/bake_navigation.py`""
+        $house = Start-Unreal "house" "-ExecCmds=`"py $scripts/build_house.py, py $scripts/bake_navigation.py`""
         Complete-Tool $house "(HOUSE|NAV)_OK" 2
     }
     tests     = {
