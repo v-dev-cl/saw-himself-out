@@ -10,7 +10,7 @@ back door and goes to bed. At 2:47 in the morning, a window breaks.
 
 **[Get the game on itch.io](https://v-dev-cl.itch.io/saw-himself-out)** (free, 64-bit Windows, a graphics card with DirectX 12)
 
-**[Watch the demo video](https://youtu.be/QC0W9JEncis)** (a minute and a half, filmed in version 0.3.0, which had another story and no voices)
+**[Watch the demo video](https://youtu.be/HkqJgyzevD4)** (1:41, filmed in version 0.4.0; it doesn't give the ending away)
 
 | | |
 |---|---|
