@@ -79,7 +79,7 @@ read the code and suggest changes, but it can't build or run the game.
 
 ### Without Unreal
 
-The floor plan checks need only Python 3: `python -m unittest discover -s Tools`
+The floor plan checks need only [Python 3](https://www.python.org/downloads/): `python -m unittest discover -s Tools`
 
 ## Made with AI
 

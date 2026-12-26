@@ -28,45 +28,77 @@ It needs Windows. On a Mac, on Linux or in the cloud you can still edit the code
 
 | To change | Look in | Then |
 |---|---|---|
-| What people say, and what happens when | `Source/SawHimselfOut/Story/StoryDirector.cpp`, and keep `design/script.md` the same | compile |
-| How Tom hunts | `Source/SawHimselfOut/Night/VisitorCharacter.*`, on top of `WalkerCharacter.*` | compile |
-| The power cut, the clock, being caught or saved | `Night/NightDirector.*` and `Night/RescueScene.*` | compile |
-| Music and the tape effect | `Night/SuspenseComponent.*` | compile |
-| Walking, flashlight, phone | `Player/` | compile |
-| Menus, subtitles, choices, everything drawn on the screen | `UI/ChapterHUD.*` | compile |
-| Doors, lamps, TV, radio, rain, police car | `World/` | compile |
-| Rooms, doors, furniture, lamps, trees | `Tools/house_layout.py` | floor plan checks, then `setup.ps1 -From house` |
-| Materials and how things look | `Tools/import_assets.py` | `setup.ps1 -From import` |
-| The shape of a model | `Tools/make_models.py`, `make_forest.py`, `make_heads.py` | `setup.ps1 -From models` |
-| Music and sounds | `Tools/make_music.py`, `make_sounds.py`, `cut_recordings.py` | `setup.ps1 -From models` |
+| What people say, and what happens when | `Source/SawHimselfOut/Story/StoryDirector.cpp` | `-Only compile,tests` |
+| How Tom hunts | `Source/SawHimselfOut/Night/VisitorCharacter.*`, on top of `WalkerCharacter.*` | `-Only compile,tests` |
+| The power cut, the clock, being caught or saved | `Night/NightDirector.*` and `Night/RescueScene.*` | `-Only compile,tests` |
+| Music and the tape effect | `Night/SuspenseComponent.*` | `-Only compile,tests` |
+| Walking, flashlight and its battery, phone | `Player/` | `-Only compile,tests` |
+| Menus, subtitles, choices, everything drawn on the screen | `UI/ChapterHUD.*` | `-Only compile,tests` |
+| Doors, lamps, TV, radio, rain, police car | `World/` | `-Only compile,tests` |
+| Rooms, doors, furniture, lamps, trees | `Tools/house_layout.py` | floor plan checks, then `-Only house,tests,pictures` |
+| Materials and how things look | `Tools/import_assets.py` | `-Only import,clothes,house,tests,pictures` |
+| The shape of a model | `Tools/make_models.py`, `make_forest.py`, `make_heads.py` | `-Only models,heads,import,clothes,house,tests,pictures` |
+| Music and sounds | `Tools/make_music.py`, `make_sounds.py`, `cut_recordings.py` | `-Only models,heads,import,clothes,house,tests` |
 
-`setup.ps1 -From <step>` does that step and all later ones again. The steps are `download`, `mannequin`, `compile`, `faces`, `models`, `heads`,
-`import`, `clothes`, `house` and `tests`. After changing only C++, `-From tests` is not enough: compile first, as shown below.
+After more than one kind of change, name all their steps in one go, in the order of the table below: `-Only compile,house,tests`.
 
-## Check your work
+**Numbers and positions are repeated in some places.** When you change one, search for it:
 
-**Close Unreal before compiling or running any of these.** Use the engine folder that `setup.ps1 -Check` prints as `UE`, and full paths.
+- **Rules and numbers**, such as how long the battery lasts, are also in `design/design.md`. **What people say** is also in `design/script.md`.
+- **Furniture:** the cameras in `Tools/views.py`, `Tools/capture_night.py` and `Checks/TourCheck.cpp` look at fixed places, and no test notices when
+  they look at a bare wall. `StoryDirector.cpp` has fixed places for where people walk, and where boxes go.
+- **The living room** has a clue in it. On the tour, Tom knows where the father's chair stood and which way it faced. The marks on the floor are
+  `ChairMarks` in `house_layout.py`.
 
-| What | How | Good when |
+## Build and check
+
+**Close Unreal first.** Every step runs without a window. Run this in PowerShell, in the folder of the project:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Only compile,tests -Tests "Night.FlashlightRunsDown+Player"
+```
+
+The last line is `SETUP_OK` or `SETUP_FAILED`. Without `-Tests` it runs all of them.
+
+| Step | What it does | Time on an RTX 3080 laptop |
 |---|---|---|
-| Compile | `UE\Engine\Build\BatchFiles\Build.bat SawHimselfOutEditor Win64 Development "-Project=<path>\SawHimselfOut.uproject"` | `Result: Succeeded` |
-| Floor plan, without Unreal | `python -m unittest discover -s Tools` | `OK` |
-| All 30 tests | `powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -From tests` | `TESTS_OK` |
-| Some tests | `UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe <project> -ExecCmds="Automation RunTests SawHimselfOut.Story;Quit" -unattended -RenderOffscreen -stdout` | `Result={Success}` for each, and no `Result={Fail}` |
-| Pictures of the rooms | The same program with `-ExecCmds="py <full path>/Tools/capture_views.py"` | Look at the pictures in `Saved\Views` |
+| `compile` | Compiles the C++ code | 1 minute |
+| `models`, `heads` | Make the models, music and sounds with Blender | 1.5 minutes |
+| `import` | Brings them into Unreal, and makes the materials | 1.5 to 2.5 minutes |
+| `clothes` | Dresses Tom and the deputies | 0.5 minutes |
+| `house` | Builds the level, and works out where Tom can walk | 0.5 minutes |
+| `tests` | Plays the tests | 5 minutes for all, under 1 for a few |
+| `pictures` | Takes pictures of every room, in `Saved\Views`. Look at them | under 1 minute |
 
-- Use `UnrealEditor-Cmd.exe` with `-unattended -RenderOffscreen`, so no window opens. Give it several minutes.
-- Don't add `-nosound`: one test listens to the music.
-- The tests play the real level. Write new ones like those in `Source/SawHimselfOut/Checks`, with the helpers in `NightScript.h`.
+**The floor plan checks** need no Unreal, and take seconds: `python -m unittest discover -s Tools`. Without Python, use the one inside Blender:
+`& "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" -m unittest discover -s Tools`
+
+**The tests** play the real level. `-Tests` takes the start of a name, and joins several with `+`:
+
+| Name | What it covers |
+|---|---|
+| `Night.TomCatches`, `Night.TomReallyWalks`, `Night.OpenDoors`, `Night.HidingInTheCloset`, `Night.BathroomLock` | Whether Tom finds her, walks everywhere, and can be escaped |
+| `Night.TomFeels`, `Night.PuttingTheLightOut`, `Night.FlashlightRunsDown` | The flashlight |
+| `Night.RadioLures`, `Night.LampsAndSwitches`, `Night.DeadSwitches` | TV, radio, lamps, the power cut |
+| `Night.MusicRises`, `Night.StepsSound`, `Export.EverySound` | Music and sounds |
+| `Night.TomFollows`, `Night.ThePolice` | Outside, and the police |
+| `Story` | Start screen, tutorial, the whole story with both endings, the ringing phone |
+| `Player`, `Door`, `Interaction` | Keys, doors, using things |
+| `Tour` | Takes pictures and measures the speed. Look at them in `Saved\Tour` |
+
+- After moving furniture, run at least `Night.OpenDoors+Night.TomReallyWalks+Night.HidingInTheCloset+Story`, and look at the pictures.
+- Write new tests like those in `Source/SawHimselfOut/Checks`, with the helpers in `NightScript.h`.
+- If you start `UnrealEditor-Cmd.exe` yourself, add `-unattended -RenderOffscreen -stdout -FullStdOutLogOutput`. Don't add `-nosound`: one test listens
+  to the music.
 - `sho.Start`, `sho.Beat` and `sho.Pace` jump to a part of the story. [design/workflow.md](design/workflow.md) explains them, and how to export the game.
 - **Ask the person to play it** after a change they can see or hear. Tests can't tell whether it is scary, or whether a sound is right.
 
 ## Traps
 
 - **Plan and Unreal axes are swapped.** The plan is in metres, x east and y north. In Unreal that point is `(y * 100, x * 100)`, in centimetres.
-- **The level is rebuilt from scripts.** `-From house` replaces it, so changes made by hand in Unreal are lost. Put them in the scripts.
+- **The level is rebuilt from scripts.** The `house` step replaces it, so changes made by hand in Unreal are lost. Put them in the scripts.
 - **`Tools/models.json` is made by the model scripts.** Don't edit it.
-- **Materials are only made when there are none.** `-From import` deletes them first. Running `import_assets.py` alone keeps the old ones.
+- **Materials are only made when there are none.** The `import` step deletes them first. Running `import_assets.py` alone keeps the old ones.
 - **Files loaded by name** are missing from an exported game unless their folder is listed in `Config/DefaultGame.ini`.
 - **Tests find things by tag, not by label,** because labels don't exist in an exported game.
 - **An exported game compiles several files as one,** so names in unnamed namespaces must differ between `.cpp` files.

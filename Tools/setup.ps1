@@ -1,20 +1,23 @@
 # Builds the whole game from this repository, ready to open in Unreal. Close Unreal first.
 #
-#   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1              everything, or whatever isn't done yet
-#   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Check       only look whether this PC has what it needs
-#   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -From house  do this step and the ones after it again
+#   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1                       everything, or whatever isn't done yet
+#   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Check                only look whether this PC has what it needs
+#   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Only compile,tests   only these steps, after a change
+#   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -From import          this step and all the ones after it
 #
-# Also: -Engine and -Blender say where those are, -NoTests leaves the tests out, and -UnrealArguments is given to Unreal as it is.
-#
-# The steps: download, mannequin, compile, faces, models, heads, import, clothes, house, tests.
+# The steps: download, mannequin, compile, faces, models, heads, import, clothes, house, tests. With -Only there is also pictures.
 # Each one writes its log to Saved\Setup. The last line is SETUP_OK or SETUP_FAILED.
-param([string]$Engine, [string]$Blender, [string]$From, [string]$UnrealArguments, [switch]$Check, [switch]$NoTests)
+#
+# -Tests "Story+Night.RadioLures" runs only the tests whose names start like that, and -NoTests runs none.
+# -Engine and -Blender say where those are, and -UnrealArguments is given to Unreal as it is.
+param([string]$Engine, [string]$Blender, [string]$Only, [string]$From, [string]$Tests, [string]$UnrealArguments, [switch]$Check, [switch]$NoTests)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $project = "$root\SawHimselfOut.uproject"
 $work = "$root\Saved\Setup"
 $scripts = "$root\Tools".Replace("\", "/")  # Unreal reads a backslash in these as the start of a special character.
 $steps = "download", "mannequin", "compile", "faces", "models", "heads", "import", "clothes", "house", "tests"
+$chosen = if ($Only) { @($Only -split "[, ]+" | Where-Object { $_ }) } else { $steps }
 
 function Stop-Setup([string]$Why) {
     Write-Output "SETUP_FAILED $Why"
@@ -82,7 +85,9 @@ if (-not (Test-Path $vswhere) -or -not (& $vswhere -products * -latest -requires
 }
 $drive = Get-PSDrive ($root.Substring(0, 1))
 if ($drive.Free -lt 15GB) { $missing += "15 GB of free space on drive $($drive.Name):" }
-if ($From -and $From -notin $steps) { $missing += "a step that exists. -From can be: $($steps -join ', ')" }
+if (($From -and $From -notin $steps) -or ($chosen | Where-Object { $_ -notin ($steps + "pictures") })) {
+    $missing += "a step that exists: $($steps -join ', '). With -Only also pictures"
+}
 if ($missing) {
     Write-Output "This PC still needs:"
     $missing | ForEach-Object { Write-Output "  - $_" }
@@ -141,24 +146,30 @@ $do = @{
         Complete-Tool $house "(HOUSE|NAV)_OK" 2
     }
     tests     = {
-        $tests = Start-Unreal "tests" "-ExecCmds=`"Automation RunTests SawHimselfOut;Quit`""
-        $tests.Process.WaitForExit()
-        $good = @(Select-String -Path "$work\tests.log" -Pattern "Test Completed. Result=\{Success\}").Count
+        $names = if ($Tests) { @($Tests -split "[+, ]+" | Where-Object { $_ } | ForEach-Object { "SawHimselfOut." + ($_ -replace "^SawHimselfOut\.", "") }) } else { @("SawHimselfOut") }
+        $run = Start-Unreal "tests" "-ExecCmds=`"Automation RunTests $($names -join '+');Quit`""
+        $run.Process.WaitForExit()
+        $good = @(Select-String -Path "$work\tests.log" -Pattern "Test Completed. Result=\{Success\} Name=\{(\w+)\}" | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
         $bad = @(Select-String -Path "$work\tests.log" -Pattern "Test Completed. Result=\{Fail\} Name=\{(\w+)\}" | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
-        if ($bad) { Stop-Setup "the game was built, but these tests failed: $($bad -join ', '). See $work\tests.log" }
-        if ($good -lt 28) { Stop-Setup "the game was built, but only $good tests ran. See $work\tests.log" }
-        Write-Output "    TESTS_OK $good passed"
+        if ($bad) { Stop-Setup "these tests failed: $($bad -join ', '). See $work\tests.log" }
+        if ($good.Count -lt $(if ($Tests) { $names.Count } else { 28 })) { Stop-Setup "only $($good.Count) tests ran. Is a name wrong? See $work\tests.log" }
+        Write-Output "    TESTS_OK $($good.Count) passed$(if ($Tests) { ': ' + ($good -join ', ') })"
+    }
+    pictures  = {
+        Complete-Tool (Start-Unreal "pictures" "-ExecCmds=`"py $scripts/capture_views.py`"") "VIEW_SAVED" 5
+        Write-Output "    They are in $root\Saved\Views"
     }
 }
 
 $start = Get-Date
-foreach ($step in $steps) {
+foreach ($step in $chosen) {
     if ($step -eq "tests" -and $NoTests) { continue }
-    if (Test-Path "$work\done\$step") { Write-Output "$step was already done"; continue }
+    if (-not $Only -and (Test-Path "$work\done\$step")) { Write-Output "$step was already done"; continue }
     Write-Output "$step ..."
     $began = Get-Date
     & $do[$step]
-    New-Item -ItemType File -Force "$work\done\$step" | Out-Null
+    if ($step -notin "tests", "pictures") { Remove-Item "$work\done\tests" -ErrorAction SilentlyContinue }
+    if (-not ($step -eq "tests" -and $Tests)) { New-Item -ItemType File -Force "$work\done\$step" | Out-Null }
     Write-Output ("    {0:mm\:ss}" -f ((Get-Date) - $began))
 }
 Write-Output ("SETUP_OK after {0:hh\:mm\:ss}. Open SawHimselfOut.uproject and press Play" -f ((Get-Date) - $start))

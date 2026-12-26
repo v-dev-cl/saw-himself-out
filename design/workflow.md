@@ -3,9 +3,9 @@
 These notes need the finished project. [Tools/setup.ps1](../Tools/setup.ps1) builds it, as the [README](../README.md) explains. It makes two
 folders that are not in the repository: `Content` (the level, models, textures and sounds as Unreal files) and `Art` (what they are made from).
 
-## Change things without code
+## Change things quickly
 
-Click one of these in the editor's Outliner and look at its Details panel.
+Click one of these in the editor's Outliner and look at its Details panel. Those with a file name are in the code, so compile after changing them.
 
 | What | Where |
 |---|---|
@@ -36,7 +36,7 @@ Close the editor first. `UE` is the engine folder and `PROJECT` is the full path
 |---|---|
 | Floor plan | `python -m unittest discover -s Tools` |
 | Everything else: controls, Tom, the police, menus, the story and both endings | `UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe PROJECT -ExecCmds="Automation RunTests SawHimselfOut;Quit" -unattended -RenderOffscreen -stdout` |
-| Whole house, played through | Same program, with `-ExecCmds="py Tools/walkthrough.py"` using the script's full path. Look for `WALK_OK` |
+| Whole house, played through | Same program, with `-FullStdOutLogOutput` and `-ExecCmds="py Tools/walkthrough.py"` using the script's full path. Look for `WALK_OK` |
 | Pictures of each room | Same again with `Tools/capture_views.py`. They go to `Saved/Views` |
 | Pictures of the weather, the TV, the woods and a hunt | Same again with `Tools/capture_night.py`. They go to `Saved/Night` |
 
@@ -69,7 +69,7 @@ speed in each place.
 `Tools/house_layout.py` is the floor plan, the furniture and the lamps. After changing it, close the editor and run the
 setup again from the right step. It replaces the whole level, so stop using it once the level is edited by hand.
 
-`Tools\setup.ps1 -From <step>` does the first of these that you need, and everything after it.
+`Tools\setup.ps1 -From <step>` does the first of these that you need, and everything after it. `-Only house,tests` does just those.
 
 | Step | What it does |
 |---|---|
