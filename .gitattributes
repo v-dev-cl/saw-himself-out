@@ -1,2 +1,4 @@
 * text=auto
 *.jpg binary
+# A script rewrites this one with plain line ends.
+Tools/models.json text eol=lf

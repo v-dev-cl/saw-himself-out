@@ -50,7 +50,7 @@ are Epic's and can't be shared as files. **One script builds them on your PC:** 
 
 ## Build it and change it
 
-**You need** a Windows PC with a good graphics card, DISK_SIZE of free space on top of the programs, and these three:
+**You need** a Windows PC with a good graphics card, 15 GB of free space besides the programs, and these three:
 
 - [Unreal Engine 5.9](https://www.unrealengine.com/download), from the Epic Games launcher. It needs a free Epic account.
 - [Visual Studio](https://visualstudio.microsoft.com/downloads/) with the workload *Game development with C++*. The free Community edition works.
@@ -63,7 +63,7 @@ powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Check
 powershell -ExecutionPolicy Bypass -File Tools\setup.ps1
 ```
 
-The first line only tells you what is missing. The second builds the game, which took SETUP_TIME on an RTX 3080 laptop. It downloads the free scans
+The first line only tells you what is missing. The second builds the game, which took about 15 minutes on an RTX 3080 laptop. It downloads the free scans
 and recordings from their own sites, copies the faces and walk animations from your own Unreal, makes everything else, and plays the
 game's tests. If it stops, fix what it says and run it again. When it says `SETUP_OK`, open `SawHimselfOut.uproject` and press Play.
 

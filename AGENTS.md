@@ -18,7 +18,7 @@ powershell -ExecutionPolicy Bypass -File Tools\setup.ps1
 1. Run it with `-Check` first. It changes nothing, and lists what the PC still needs.
 2. **Ask the person to install what is missing.** Unreal, Visual Studio and Blender are large, and have licenses that only they can accept. Unreal
    comes from the Epic Games launcher, which needs a free account.
-3. Run it without `-Check`, **in the background: it takes SETUP_TIME.** It downloads 400 MB, copies some files from the person's own Unreal, and
+3. Run it without `-Check`, **in the background: it takes 15 minutes on a fast laptop, and longer on others.** It downloads 400 MB, copies some files from the person's own Unreal, and
    ends with every test. If it stops, fix the reason and run it again: it carries on where it was.
 4. Look for `SETUP_OK` in the last line. `SETUP_FAILED` says which log to read. The logs are in `Saved\Setup`.
 
