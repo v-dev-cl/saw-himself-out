@@ -258,7 +258,7 @@ def sink():
 
 
 def counter():
-    wood, top, steel = painted("PaintedWood", (0.22, 0.26, 0.20)), enamel("Laminate", (0.33, 0.29, 0.22), (0.25, 0.5)), material("Steel", (0.45, 0.45, 0.45), 0.35, 1)
+    wood, top, steel = painted("PaintedWood", (0.22, 0.26, 0.20), 0.55), enamel("Laminate", (0.33, 0.29, 0.22), (0.25, 0.5)), material("Steel", (0.45, 0.45, 0.45), 0.35, 1)
     brass = material("Brass", (0.55, 0.38, 0.14), 0.35, 1)
     box(wood, (-0.85, 0.85), (-0.24, 0.30), (0, 0.10))
     box(wood, (-0.85, 0.85), (-0.28, 0.30), (0.10, 0.86), 0.004)
@@ -426,7 +426,7 @@ def light_switch():
 
 
 def door():
-    paint, brass = painted("DoorPaint", (0.42, 0.38, 0.29), 0.22), material("OldBrass", (0.25, 0.17, 0.07), 0.45, 1)
+    paint, brass = painted("DoorPaint", (0.40, 0.36, 0.27), 0.80), material("OldBrass", (0.25, 0.17, 0.07), 0.45, 1)
     # Each piece stops inside its neighbour. Where two ended on the same line, the edge flickered.
     box(paint, (-0.40, 0.40), (-0.012, 0.012), (0.05, 1.98), 0)
     for x in ((-0.45, -0.33), (0.33, 0.45)):
