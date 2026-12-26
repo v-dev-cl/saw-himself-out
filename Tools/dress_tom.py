@@ -1,16 +1,20 @@
-"""Makes Tom's clothes, the linen sack over his head, and the deputies' uniform, by growing them from the mannequin's
-body so they bend as it moves. Only the clothes are drawn in the game, so they include hands and boots.
-The skirt of the coat is the Coat model, hung from his hips and carried by his legs.
+"""Makes the clothes of the man called Tom here, and the linen sack over his head, by growing them from the mannequin's body so they bend as it
+moves. Only the clothes are drawn in the game, so they include hands and boots. The skirt of the coat is the Coat model, hung from his hips and
+carried by his legs. The uniforms of the deputies come from Tools/sew_uniforms.py, and get the mannequin's bones here.
 
 Run it after import_assets.py:
   UnrealEditor-Cmd.exe <project> -EnablePlugins=GeometryScripting -ExecutePythonScript="<path to this file>"
+With DRESS=deputies it makes only the uniforms. With DRESS=forms it writes the bodies for the tailor to FORMS, which is only needed after changing how
+fat they are.
 """
 import math
+import os
 
 import unreal
 
 BODY = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
-OUTFIT, SACK, UNIFORM = "/Game/Characters/Tom/SK_TomOutfit", "/Game/Characters/Tom/SK_TomSack", "/Game/Characters/Deputy/SK_DeputyOutfit"
+OUTFIT, SACK = "/Game/Characters/Tom/SK_TomOutfit", "/Game/Characters/Tom/SK_TomSack"
+UNIFORMS = {"/Game/Characters/Deputy/SK_DeputyOutfit": 1.6, "/Game/Characters/Deputy/SK_PartnerOutfit": 0.9}  # And how fat each of them is.
 
 assets, bones = unreal.GeometryScript_AssetUtils, unreal.GeometryScript_BoneWeights
 edits, shapes, selections = unreal.GeometryScript_MeshEdits, unreal.GeometryScript_MeshDeformers, unreal.GeometryScript_MeshSelection
@@ -133,6 +137,36 @@ def carry_skirt(outfit, first):
         bones.set_vertex_bone_weights(outfit, i, [options(unreal.GeometryScriptBoneWeight, bone_index=b, weight=w) for b, w in share if w > 0.001])
 
 
+def hold_waist(uniform, count, fat):
+    """Around the belt the shirt and the trousers go with his hips, like the belt itself, or they would come out over it when he moves a leg."""
+    pelvis, *spine = (bones.get_bone_index(uniform, name)[-1] for name in ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05"))
+    points = unreal.GeometryScript_List.convert_vector_list_to_array(queries.get_all_vertex_positions(uniform, False)[1])
+
+    def soft(t):
+        t = min(1, max(0, t))
+        return t * t * (3 - 2 * t)
+    held, legs_found = 0, {}
+    for i in range(count):
+        p = points[i]
+        # The same slope as belt_height in sew_uniforms.py.
+        high = p.z - (95.8 - (0.30 * fat + 0.06) * p.y)
+        if abs(p.x) > 30 or not -18 < high < 9:
+            continue
+        legs, back = soft((-high - 3) / 15), soft((high - 2) / 7)
+        found = next(part for part in bones.get_vertex_bone_weights(uniform, i) if isinstance(part, unreal.Array))
+        share = {}
+        for part in found:
+            # What is neither hips nor back is a leg, with all the small bones that help it bend.
+            keep = 1 if part.bone_index == pelvis else back if part.bone_index in spine else legs
+            if part.bone_index != pelvis and part.bone_index not in spine:
+                legs_found[part.bone_index] = legs_found.get(part.bone_index, 0) + part.weight
+            share[part.bone_index] = share.get(part.bone_index, 0) + part.weight * keep
+            share[pelvis] = share.get(pelvis, 0) + part.weight * (1 - keep)
+        bones.set_vertex_bone_weights(uniform, i, [options(unreal.GeometryScriptBoneWeight, bone_index=b, weight=w) for b, w in share.items() if w > 0.001])
+        held += 1
+    unreal.log(f"HELD {held} points at the waist, which had {len(legs_found)} bones of the legs")
+
+
 def paint(mesh, number):
     materials_.enable_material_i_ds(mesh)
     materials_.clear_material_i_ds(mesh, number)
@@ -195,14 +229,29 @@ def shirt(number):
     return mesh
 
 
-def wear(mesh, path, looks, first_of_skirt=None):
-    """Makes it an asset that moves with the body."""
-    normals.recompute_normals(mesh, unreal.GeometryScriptCalculateNormalsOptions())
-    normals.compute_tangents(mesh, unreal.GeometryScriptTangentsOptions())
+def fat_body(fat):
+    """The body under a uniform, with its bones. Under a big belly the slim one is so far away that neighbours in the cloth would follow different
+    bones, which tears a step into it."""
+    mesh = grown(0.3, 0.7, min(50, 10 + int(36 * fat)))
     bones.copy_bones_from_mesh(body(), mesh)
     bones.transfer_bone_weights_from_mesh(body(), mesh)
+    return fatten(mesh, fat)
+
+
+def wear(mesh, path, looks, first_of_skirt=None, on_hips=None, fat=0):
+    """Makes it an asset that moves with the body."""
+    if on_hips is None:
+        normals.recompute_normals(mesh, unreal.GeometryScriptCalculateNormalsOptions())
+    normals.compute_tangents(mesh, options(unreal.GeometryScriptTangentsOptions, type=unreal.GeometryScriptTangentTypes.STANDARD_MIKK_T))
+    bones.copy_bones_from_mesh(body(), mesh)
+    bones.transfer_bone_weights_from_mesh(body() if on_hips is None else fat_body(UNIFORMS[path]), mesh)
     if first_of_skirt is not None:
         carry_skirt(mesh, first_of_skirt)
+    if on_hips is not None:
+        hold_waist(mesh, on_hips, fat)
+        hips = [options(unreal.GeometryScriptBoneWeight, bone_index=bones.get_bone_index(mesh, "pelvis")[-1], weight=1.0)]
+        for i in range(on_hips, queries.get_num_vertex_i_ds(mesh)):
+            bones.set_vertex_bone_weights(mesh, i, hips)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         unreal.EditorAssetLibrary.delete_asset(path)
     found = {name: unreal.load_asset(f"/Game/Materials/MI_{look}") for name, look in looks.items()}
@@ -244,52 +293,89 @@ def hood_tom():
     wear(sack, SACK, {"Sack": "Sack", "Holes": "Coat"})
 
 
-def jacket_folds(x, y, z, n):
-    if abs(x) > 21:
-        d = along_arm(x, y, z)
-        push = (0.2 + 0.6 * math.exp(-((d - 28) / 7) ** 2)) * math.sin(d * 0.7 + 1.4 * math.sin(y * 0.25)) * 0.5
-    else:
-        hang = min(1, max(0, (146 - z) / 34))
-        push = hang * 0.45 * math.sin(x * 0.3 + z * 0.13 + 1.2 * math.sin(z * 0.09)) - 0.9 * math.exp(-((z - 97) / 3.0) ** 2)
-    if z > 149:
-        push += (z - 149) * 0.30
-    return x + n[0] * push, y + n[1] * push, z + n[2] * push * 0.6
+def smooth(t):
+    t = min(1, max(0, t))
+    return t * t * (3 - 2 * t)
 
 
-def dress_deputy():
-    """A brown jacket with a badge, tan trousers, a belt, black gloves and boots."""
-    jacket = grown(1.9, 0.8, 10)
-    cut(jacket, (0, 0, 95), (0, 0, -1))
-    cut(jacket, (0, 0, 156.5), (0, 0.3, 0.95))
-    for side in (-1, 1):
-        cut(jacket, (side * 46.5, 14, 106), (side * 0.75, 0.5, -0.43))
-    reshape(jacket, jacket_folds)
-    simple.apply_simplify_to_triangle_count(jacket, 34000, unreal.GeometryScriptSimplifyMeshOptions())
-    paint(jacket, 0)
-    lay_cloth(jacket, SACK_CM)
+def fatten(mesh, fat):
+    """Years of night shifts and gas station dinners. The mannequin is an athlete: this gives him a belly that hangs over the belt, a waist as
+    wide as his chest, thick arms and thighs, and a neck that fills the collar."""
+    def move(x, y, z, n):
+        wide = abs(x)
+        torso = 1 - smooth((wide - (21 if z < 126 else 21 - (z - 126) * 0.25)) / 5)
+        belly = math.exp(-((z - 107) / (16 if z > 107 else 11)) ** 2)
+        front = smooth((y + 7) / 15)
+        dome = math.sqrt(max(0, 1 - (wide / 25) ** 2))
+        to_front = 12.5 * belly * front * dome + 2.6 * front * math.exp(-((z - 129) / 8) ** 2 - ((wide - 8) / 7) ** 2) - 2.2 * belly * (1 - front)
+        # Out along the skin, where there is no belly: arms and thighs.
+        arm = 0 if wide < 19 or z < 96 else math.exp(-((along_arm(x, y, z) - 14) / 17) ** 2) * smooth((wide - 19) / 5)
+        thigh = math.exp(-((z - 76) / 17) ** 2) if wide < 32 else 0
+        push = fat * (1.5 * arm + 1.7 * thigh)
+        collar = smooth((z - 146) / 5) * (1 - smooth((wide - 8) / 7))
+        x *= 1 + fat * (0.30 * torso * math.exp(-((z - 107) / 19) ** 2) + 0.17 * collar)
+        return x + n[0] * push, y + fat * (torso * to_front + collar * (1.2 if y > 2 else 0)) + n[1] * push, z - fat * torso * 2.6 * belly * front * dome
+    reshape(mesh, move)
+    return mesh
 
-    def star(x, y, z):
-        a, r = math.atan2(z - 138, x - 9.5), math.hypot(x - 9.5, z - 138)
-        return y > 4 and r < 1.9 + 1.0 * math.cos(5 * (a - math.pi / 2))
-    paint_where(jacket, 5, star)
-    paint_where(jacket, 5, lambda x, y, z: abs(x) > 17 and ((z - 137) / 4.2) ** 2 + ((y + 1.5) / 3.2) ** 2 < 1)
-    paint_where(jacket, 3, lambda x, y, z: y > 2 and abs(x) < 0.7 + max(0, 150 - z) * 0.055 and z > 122)
-    belt = grown(2.7, 0.8, 12)
-    cut(belt, (0, 0, 95.5), (0, 0, -1))
-    cut(belt, (0, 0, 100.5), (0, 0, 1))
-    for side in (-1, 1):
-        cut(belt, (side * 30, 0, 98), (side, 0, 0))
-    paint(belt, 4)
-    lay_cloth(belt, 20)
-    paint_where(belt, 5, lambda x, y, z: y > 4 and abs(x) < 2.6)
-    for part in (belt, trousers(1.0, 2), hands(3, 0.35), shirt(2)):
-        edits.append_mesh(jacket, part, unreal.Transform())
-    wear(jacket, UNIFORM, {"Jacket": "Uniform", "Boots": "Boots", "Trousers": "UniformTrousers", "Black": "Leather", "Belt": "Leather", "Badge": "Badge"})
+
+def dress_form(path, fat):
+    """The body of a deputy for the tailor, Tools/sew_uniforms.py, in metres with the face towards -Y, as Blender likes it."""
+    lists, form = unreal.GeometryScript_List, fatten(grown(0.3, 0.7, min(50, 10 + int(36 * fat))), fat)
+    simple.apply_simplify_to_triangle_count(form, 40000, unreal.GeometryScriptSimplifyMeshOptions())
+    points = lists.convert_vector_list_to_array(queries.get_all_vertex_positions(form, False)[1])
+    corners = lists.convert_triangle_list_to_array(queries.get_all_triangle_indices(form, True)[1])
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(f"v {p.x / 100:.5f} {-p.y / 100:.5f} {p.z / 100:.5f}\n" for p in points)
+        f.writelines(f"f {t.x + 1} {t.z + 1} {t.y + 1}\n" for t in corners)
+    unreal.log(f"FORM_OK {path} points={len(points)} triangles={len(corners)}")
+
+
+def sewn(name):
+    """What the tailor made, with a number for every look."""
+    folder = f"/Game/Temp/{name}"
+    if unreal.EditorAssetLibrary.does_directory_exist(folder):
+        unreal.EditorAssetLibrary.delete_directory(folder)
+    task = unreal.AssetImportTask()
+    task.filename, task.destination_path, task.destination_name = os.path.join(SEWN, name + ".glb"), folder, name
+    task.automated, task.replace_existing, task.save = True, True, False
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    model = next(a for a in (unreal.load_asset(p) for p in unreal.EditorAssetLibrary.list_assets(folder)) if isinstance(a, unreal.StaticMesh))
+    mesh = unreal.DynamicMesh()
+    assets.copy_mesh_from_static_mesh(model, mesh, unreal.GeometryScriptCopyMeshFromAssetOptions(), unreal.GeometryScriptMeshReadLOD())
+    names = [str(m.material_slot_name) for m in model.static_materials]
+    for number, look in enumerate(names):
+        materials_.remap_material_i_ds(mesh, number, 100 + number)
+    for number, look in enumerate(names):
+        materials_.remap_material_i_ds(mesh, 100 + number, list(LOOKS).index(look))
+    return mesh
+
+
+def dress_deputy(path, name):
+    """The sewn uniform, with black gloves. What hangs from the belt goes with his hips."""
+    uniform, gear, gloves = sewn("Uniform_" + name), sewn("Gear_" + name), hands(list(LOOKS).index("Leather"), 0.35)
+    normals.recompute_normals(gloves, unreal.GeometryScriptCalculateNormalsOptions())
+    uvs.set_num_uv_sets(gloves, 2)
+    edits.append_mesh(uniform, gloves, unreal.Transform())
+    first = queries.get_num_vertex_i_ds(uniform)
+    edits.append_mesh(uniform, gear, unreal.Transform())
+    wear(uniform, path, LOOKS, on_hips=first, fat={"Deputy": 1.0, "Partner": 0.55}[name])
+    for part in ("Uniform_", "Gear_"):
+        unreal.EditorAssetLibrary.delete_directory(f"/Game/Temp/{part}{name}")
 
 
 COAT_CM, SACK_CM = 60, 45
 HEM, WAIST = 40, 113
 BOOT = 13
-dress_tom()
-hood_tom()
-dress_deputy()
+SEWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Art", "Characters")
+# The looks of the tailor, and the materials for them.
+LOOKS = {"Shirt": "Uniform", "Trousers": "UniformTrousers", "Boots": "Boots", "Leather": "Leather", "Badge": "Badge", "Button": "Button", "Tie": "Tie", "Patch": "Patch", "Gear": "Gear"}
+if os.environ.get("DRESS") == "forms":
+    for uniform, much in UNIFORMS.items():
+        dress_form(os.path.join(os.environ["FORMS"], uniform.rsplit("_", 1)[1] + ".obj"), much)
+else:
+    if os.environ.get("DRESS") != "deputies":
+        dress_tom()
+        hood_tom()
+    for uniform in UNIFORMS:
+        dress_deputy(uniform, uniform.rsplit("_", 1)[1].replace("Outfit", ""))

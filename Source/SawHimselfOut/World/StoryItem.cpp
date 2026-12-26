@@ -65,15 +65,14 @@ void AStoryItem::SetShown(bool bShow)
 	Refresh();
 }
 
-void AStoryItem::SetCarried(USceneComponent* By)
+void AStoryItem::SetCarried(USceneComponent* By, const FVector& Where, const FRotator& Turn)
 {
 	bCarried = By != nullptr;
 	if (By)
 	{
 		AttachToComponent(By, FAttachmentTransformRules::KeepWorldTransform);
-		// Held low, against her chest, so she can still see over it.
-		SetActorRelativeLocation(FVector(46.f, 0.f, -56.f));
-		SetActorRelativeRotation(FRotator(0.f, 0.f, 0.f));
+		SetActorRelativeLocation(Where);
+		SetActorRelativeRotation(Turn);
 	}
 	else
 	{

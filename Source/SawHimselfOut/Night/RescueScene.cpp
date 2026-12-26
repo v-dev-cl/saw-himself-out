@@ -52,13 +52,32 @@ void ARescueScene::Enter(EStage NewStage)
 	LinesSaid = 0;
 }
 
-void ARescueScene::LineAt(int32 Index, float At, const FText& Speaker, const FText& Text)
+void ARescueScene::LineAt(int32 Index, float At, const FText& Speaker, const FText& Text, ADeputyCharacter* Who)
 {
 	if (LinesSaid == Index && Seconds >= At)
 	{
 		++LinesSaid;
-		AChapterHUD::ShowLine(GetEllen(), Speaker, Text);
+		AChapterHUD::ShowLine(GetEllen(), Speaker, Text, 0.f, Who);
 	}
+}
+
+void ARescueScene::MakeItAVisit()
+{
+	bVisit = true;
+	Car->ComeQuietly();
+}
+
+bool ARescueScene::IsHeOutOfTheHouse() const
+{
+	return !Ruiz || Ruiz->GetActorLocation().X < -60.0;
+}
+
+void ARescueScene::SendAway()
+{
+	Ruiz->Face(nullptr);
+	Ruiz->SetLookingFor(nullptr);
+	Ruiz->WalkTo(Car->GetBesideDoor(true), 185.f);
+	Enter(EStage::WalkingAway);
 }
 
 ADeputyCharacter* ARescueScene::GetOut(bool bDriver)
@@ -93,7 +112,7 @@ void ARescueScene::OnLockedDoor(ADoorActor* Door)
 	{
 		House->PlaySoundAt(LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Knock_Slow.Knock_Slow")), Door->GetActorLocation() + FVector(0.f, 0.f, 110.f), 0.9f, 1600.f, 1.15f);
 	}
-	AChapterHUD::ShowLine(GetEllen(), LOCTEXT("Ruiz", "RUIZ"), LOCTEXT("OpenUp", "Ma'am? Sheriff's department. It's all right. You can open the door."));
+	AChapterHUD::ShowLine(GetEllen(), LOCTEXT("Ruiz", "RUIZ"), LOCTEXT("6.04", "Ellen, it's Ruiz. It's all right. You can open the door."), 0.f, Ruiz);
 }
 
 void ARescueScene::Tick(float DeltaSeconds)
@@ -110,7 +129,7 @@ void ARescueScene::Tick(float DeltaSeconds)
 	switch (Stage)
 	{
 	case EStage::Driving:
-		LineAt(0, 1.6f, FText::GetEmpty(), LOCTEXT("Lights", "Blue lights. In the trees. They're here."));
+		LineAt(0, 1.6f, FText::GetEmpty(), bVisit ? LOCTEXT("2.20", "Blue lights. In the trees.") : LOCTEXT("6.01", "Blue lights. Oh, thank God."));
 		if (Car->HasStopped())
 		{
 			Enter(EStage::GettingOut);
@@ -123,7 +142,10 @@ void ARescueScene::Tick(float DeltaSeconds)
 		{
 			Car->SetDoorsOpen(true);
 			Ruiz = GetOut(true);
-			Partner = GetOut(false);
+			if (!bVisit)
+			{
+				Partner = GetOut(false);
+			}
 		}
 		// They slide out of the dark inside of the car, then stand and walk like anyone else.
 		const float Out = FMath::SmoothStep(0.f, 1.f, (Seconds - 1.f) / 0.9f);
@@ -139,22 +161,26 @@ void ARescueScene::Tick(float DeltaSeconds)
 		{
 			for (ADeputyCharacter* Deputy : {Ruiz.Get(), Partner.Get()})
 			{
-				Deputy->SetActorEnableCollision(true);
-				Deputy->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+				if (Deputy)
+				{
+					Deputy->SetActorEnableCollision(true);
+					Deputy->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+				}
 			}
 			if (UHouseSubsystem* House = UHouseSubsystem::Get(this))
 			{
 				House->PlaySoundAt(LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Police_Radio.Police_Radio")), Car->GetActorLocation() + FVector(0.f, 0.f, 90.f), 0.8f, 2200.f);
 			}
-			Enter(EStage::Looking);
+			Enter(bVisit ? EStage::Visiting : EStage::Looking);
 		}
 		break;
 	}
 
 	case EStage::Looking:
 	{
-		LineAt(0, 0.6f, RuizName, LOCTEXT("Shout", "Sheriff's department! Ellen Pruitt?"));
-		LineAt(1, 13.f, RuizName, LOCTEXT("Shout2", "Ellen? It's the police! Come on out, you're safe!"));
+		LineAt(0, 0.6f, RuizName, LOCTEXT("6.02", "Ellen! It's Ruiz! Where are you?"), Ruiz);
+		LineAt(1, 7.5f, LOCTEXT("Deputy", "DEPUTY"), LOCTEXT("6.10", "Back yard's clear!"), Partner);
+		LineAt(2, 14.f, RuizName, LOCTEXT("6.03", "Ellen? You can come out! You're safe!"), Ruiz);
 		if (Seconds > 5.f && Seconds - DeltaSeconds <= 5.f)
 		{
 			Car->SetDoorsOpen(false);
@@ -165,7 +191,7 @@ void ARescueScene::Tick(float DeltaSeconds)
 			LockedSeconds += DeltaSeconds;
 			if (LockedSeconds > 9.f)
 			{
-				AChapterHUD::ShowLine(Ellen, RuizName, LOCTEXT("ComingIn", "All right, ma'am. I'm coming in."));
+				AChapterHUD::ShowLine(Ellen, RuizName, LOCTEXT("6.05", "Okay. I'm coming in."), 0.f, Ruiz);
 				Locked->SetLocked(false);
 				Locked->SetOpen(true);
 			}
@@ -191,16 +217,64 @@ void ARescueScene::Tick(float DeltaSeconds)
 	}
 
 	case EStage::Found:
-		LineAt(0, 0.3f, RuizName, LOCTEXT("GotYou", "Hey. Hey, it's all right. You're Ellen?"));
-		LineAt(1, 3.3f, EllenName, LOCTEXT("Under", "He was under the house. The whole time, he was under the house."));
-		LineAt(2, 7.0f, RuizName, LOCTEXT("Stay", "Stay with me. Don't go back in there."));
+		LineAt(0, 0.4f, RuizName, LOCTEXT("6.06", "Hey. Hey, I've got you."), Ruiz);
+		LineAt(1, 3.2f, EllenName, LOCTEXT("6.07", "He was here. He was here the whole time."));
+		LineAt(2, 6.8f, RuizName, LOCTEXT("6.08", "I know. Don't look back. Just walk with me."), Ruiz);
 		if (Seconds > LookAround)
 		{
 			Enter(EStage::Over);
 		}
 		break;
 
+	case EStage::Visiting:
+		if (Seconds > 2.5f && Seconds - DeltaSeconds <= 2.5f)
+		{
+			Car->SetDoorsOpen(false);
+		}
+		break;
+
+	case EStage::WalkingAway:
+		if ((Seconds > 1.f && Ruiz->HasArrived()) || Seconds > 30.f)
+		{
+			Car->SetDoorsOpen(true);
+			Ruiz->SetActorEnableCollision(false);
+			Ruiz->StandStill();
+			Ruiz->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+			Enter(EStage::GettingIn);
+		}
+		break;
+
+	case EStage::GettingIn:
+		if (Ruiz)
+		{
+			const float In = FMath::SmoothStep(0.f, 1.f, (Seconds - 0.7f) / 0.9f);
+			const FVector Where = FMath::Lerp(Car->GetBesideDoor(true), Car->GetSeat(true), In);
+			Ruiz->SetActorLocation(FVector(Where.X, Where.Y, Where.Z + 90.f - SeatDrop * In));
+			if (In >= 1.f)
+			{
+				Ruiz->Destroy();
+				Ruiz = nullptr;
+				Car->SetDoorsOpen(false);
+			}
+		}
+		else if (Seconds > 2.8f)
+		{
+			Car->BackOutTo(FromTheRoad);
+			Enter(EStage::BackingOut);
+		}
+		break;
+
+	case EStage::BackingOut:
+		if (Car->HasStopped())
+		{
+			Car->Destroy();
+			Car = nullptr;
+			Enter(EStage::Gone);
+		}
+		break;
+
 	case EStage::Over:
+	case EStage::Gone:
 		break;
 	}
 }

@@ -3,28 +3,33 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Night/TalkingHeadComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "World/DoorActor.h"
 
 ADeputyCharacter::ADeputyCharacter()
 {
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Ruiz(TEXT("/Game/Models/Head_Ruiz/Head_Ruiz/StaticMeshes/Head_Ruiz.Head_Ruiz"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> Ruiz(TEXT("/Game/Characters/Talk_Ruiz/Talk_Ruiz/SkeletalMeshes/Talk_Ruiz.Talk_Ruiz"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> HatMesh(TEXT("/Game/Models/DeputyHat/DeputyHat/StaticMeshes/DeputyHat.DeputyHat"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Beam(TEXT("/Game/Materials/M_FlashlightBeam.M_FlashlightBeam"));
 	Wear(TEXT("/Game/Characters/Deputy/SK_DeputyOutfit.SK_DeputyOutfit"));
-	Head->SetStaticMesh(Ruiz.Object);
-	PutOnHead(Head, FVector::ZeroVector);
+	Talking = CreateDefaultSubobject<UTalkingHeadComponent>(TEXT("Talking"));
+	Talking->SetupAttachment(GetMesh(), TEXT("head"));
+	Talking->SetSkeletalMeshAsset(Ruiz.Object);
+	PutOnHead(Talking, FVector::ZeroVector);
 	Hat->SetStaticMesh(HatMesh.Object);
 	PutOnHead(Hat, FVector(0.0, 1.5, 11.5), 0.92f);
 	StepVolume = 1.2f;
 	StepReach = 1800.f;
+	VoiceReach = 2600.f;
 
 	Flashlight = CreateDefaultSubobject<USpotLightComponent>(TEXT("Flashlight"));
 	Flashlight->SetupAttachment(RootComponent);
-	Flashlight->SetRelativeLocation(FVector(34.f, 22.f, 30.f));
+	Flashlight->SetRelativeLocation(FVector(30.f, 36.f, -6.f)); // In his hand, beside the belly.
 	Flashlight->SetIntensityUnits(ELightUnits::Candelas);
 	Flashlight->SetIntensity(70.f);
 	Flashlight->SetInnerConeAngle(15.f);
@@ -35,12 +40,32 @@ ADeputyCharacter::ADeputyCharacter()
 	Flashlight->SetLightFunctionMaterial(Beam.Object);
 }
 
+void ADeputyCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	Talking->Learn(TEXT("Ruiz"));
+}
+
 void ADeputyCharacter::SetIsRuiz(bool bIsRuiz)
 {
 	if (!bIsRuiz)
 	{
-		Head->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Models/Head_Deputy/Head_Deputy/StaticMeshes/Head_Deputy.Head_Deputy")));
+		Talking->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Talk_Deputy/Talk_Deputy/SkeletalMeshes/Talk_Deputy.Talk_Deputy")));
+		Talking->Learn(TEXT("Deputy"));
+		// Not quite as many years on the job.
+		Outfit->SetSkeletalMeshAsset(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Deputy/SK_PartnerOutfit.SK_PartnerOutfit")));
 	}
+}
+
+void ADeputyCharacter::Say(const FString& Line, USoundBase* Voice)
+{
+	Talking->Say(Line);
+	Super::Say(Line, Voice);
+}
+
+void ADeputyCharacter::SetFlashlight(bool bOn)
+{
+	Flashlight->SetVisibility(bOn);
 }
 
 void ADeputyCharacter::OnLockedDoor(ADoorActor* Door)

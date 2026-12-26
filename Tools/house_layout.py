@@ -150,7 +150,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "models.json"
     MODELS = json.load(_f)
 
 PROPS = (
-    # Living room. The sofa faces the television. Dad's chair is gone from here, and Tom will notice.
+    # Living room. The sofa faces the television.
     Prop("Sofa", "Sofa_01", 0.62, 2.15, 90),
     Prop("SofaTable", "side_table_01", 0.36, 3.35, 90),
     Prop("CoffeeTable", "CoffeeTable_01", 1.68, 2.15, 90),
@@ -174,6 +174,7 @@ PROPS = (
     Prop("BoxStack4", "cardboard_box_01", 1.29, 8.65, 0, z=0.342),
     Prop("BoxStack5", "cardboard_box_01", 1.71, 8.63, 180, z=0.342),
     Prop("Broom", "plastic_broom", 4.71, 8.64, 180),
+    Prop("KitchenTrash", "trashbag", 0.42, 8.14, 60),
     # Utility closet. The rug covers the crawlspace hatch.
     Prop("Washer", "Washer", 5.39, 8.63, 180),
     Prop("BreakerPanel", "power_box_01", 6.24, 8.62, 270, z=1.2),
@@ -237,30 +238,43 @@ class Item:
 
 
 # These are in PROPS and DECOR too, because they stand in the house like everything else.
-STORY_PROPS = {"PackingBox1", "PackingBox2", "PackingBox3", "Fridge", "HatchRug", "Mattress", "HallPortrait"}
-_COUNTER = 0.90
+STORY_PROPS = {"PackingBox1", "PackingBox2", "PackingBox3", "HatchRug", "Mattress", "HallPortrait", "Stove", "Washer", "Drawers", "Sink", "Suitcases", "Broom", "KitchenTrash"}
+_SINK = 0.778  # The bottom of the kitchen sink.
 ITEMS = (
-    Item(Prop("Sandwich", "Sandwich", 4.02, 8.42, 200, z=_COUNTER, solid=False)),
-    Item(Prop("Flyers", "Flyers", 3.42, 8.42, 172, z=_COUNTER, solid=False)),
+    Item(Prop("Pot", "Pot", 0.52, 6.02, 40, z=0.826, solid=False), hidden=True),
+    # He ate from the first one. Nobody says a word about it.
+    Item(Prop("OtherBowl", "Bowl", 3.47, 8.60, 200, z=_SINK, solid=False)),
+    Item(Prop("HerBowl", "Bowl", 3.70, 8.55, 130, z=_SINK, solid=False), hidden=True),
     Item(Prop("Thermostat", "Thermostat", 5.0785, 4.75, 90, z=1.38, solid=False)),
-    Item(Prop("Blanket", "Blanket", 11.62, 4.18, 8, solid=False)),
-    Item(Prop("ChairMarks", "ChairMarks", 3.05, 3.95, 135, z=0.001, solid=False)),
     Item(Prop("KeyHook", "KeyHook", 5.081, 0.76, 90, z=1.42, solid=False)),
     Item(Prop("KeyOnHook", "Key", 5.112, 0.76, 90, z=1.375, solid=False), hidden=True, upright=True),
     Item(Prop("KeyByHatch", "Key", 5.36, 7.74, 35, z=0.006, solid=False), hidden=True),
     Item(Prop("HatchOpen", "HatchOpen", 6.05, 7.96, 180, z=0.004, solid=False), hidden=True),
-    Item(Prop("TomsBoots", "rubber_boots", 5.27, 0.36, 180, solid=False), hidden=True),
-    Item(Prop("DoorChain", "DoorChain", 5.33, 0.085, 0, z=1.18, solid=False), hidden=True),
+    Item(Prop("BrokenPane", "BrokenPane", 3.60, DEPTH, 0, z=0.90, solid=False), hidden=True),
+    # All of it lies outside.
+    Item(Prop("GlassShards", "GlassShards", 3.60, DEPTH + 0.16, 0, z=0.002, solid=False), hidden=True),
 )
-# In front of the boxes at the back door: centre, and half its size.
-BOX_PLACE = ((1.85, 8.55, 0.62), (0.80, 0.34, 0.62))
+# Tape on every packed box, in the same place as its box. She tapes the last three herself, and somebody else tapes one of them again.
+TAPED = ("BoxStack1", "BoxStack2", "BoxStack3", "BoxStack4", "BoxStack5", "RoomBox1", "RoomBox2", "RoomBox3")
+TAPES = (("Tape1", "BoxTape"), ("Tape2", "BoxTape"), ("Tape3", "BoxTape"), ("TapeAgain", "BoxTapeAgain"))
+# Invisible things to aim at: centre, and half its size.
+PLACES = {
+    "BoxPlace": ((1.85, 8.55, 0.62), (0.80, 0.34, 0.62)),  # In front of the boxes at the back door.
+    "SinkPlace": ((3.60, 8.50, 0.95), (0.34, 0.26, 0.17)),  # Higher than the tap, which the counter's outline includes.
+    "WindowPlace": ((3.60, 8.97, 1.45), (0.64, 0.10, 0.54)),
+    "TrashPlace": ((7.02, -1.00, 0.25), (0.36, 0.36, 0.32)),  # On the porch, by the other bag.
+}
 
-# Where the tape is recorded. High above the house, where nobody will ever look.
-INTERVIEW = (6.0, 4.5, 40.0)
 # Places to film from: plan position, bearing, pitch and field of view.
 CAMERAS = {
     "TitleCamera": ((3.0, -7.4, 0.7), 344, 6, 66),
-    "TapeCamera": ((INTERVIEW[0] + 1.42, INTERVIEW[1] - 1.22, INTERVIEW[2] + 2.02), 311, -34, 54),
+    # Leaning over the sink, through the broken window.
+    "GlassCamera": ((3.60, 8.92, 1.62), 2, -47, 78),
+    # The morning after, if he gets her.
+    "MorningDrive": ((3.2, -12.4, 1.15), 24, 3, 62),
+    "MorningBed": ((8.05, 7.05, 1.45), 62, -16, 62),
+    "MorningHook": ((5.62, 0.93, 1.46), 254, -4, 44),
+    "MorningRug": ((5.72, 6.75, 1.60), 14, -44, 58),
 }
 
 RECEIVERS = (
@@ -269,12 +283,16 @@ RECEIVERS = (
     Receiver("Radio", "Radio_Static", False),
 )
 
+_out_face = _h + 0.02  # Where the siding ends.
 OUTSIDE = (
     Box("Porch", "wood", (4.0, 7.5), (-2.0, -_h), (-0.15, 0)),
     Box("PorchStep", "wood", (4.8, 6.7), (-2.35, -2.0), (GROUND, -0.2)),
     Box("PorchRoof", "roof", (3.8, 7.7), (-2.2, -_h), (2.4, 2.5)),
     Box("PorchPostWest", "wood", (4.0, 4.12), (-2.0, -1.88), (0, 2.4)),
     Box("PorchPostEast", "wood", (7.38, 7.5), (-2.0, -1.88), (0, 2.4)),
+    # The back porch, under the kitchen window and outside the blocked door.
+    Box("BackPorch", "wood", (0.7, 5.0), (DEPTH + _out_face, 11.1), (-0.15, 0)),
+    Box("BackStep", "wood", (2.2, 3.8), (11.1, 11.45), (GROUND, -0.2)),
     Box("GatePostWest", "wood", (3.7, 3.9), (-27, -26.8), (GROUND, 1.0)),
     Box("GatePostEast", "wood", (7.6, 7.8), (-27, -26.8), (GROUND, 1.0)),
 )
@@ -304,7 +322,7 @@ SWITCHES = (
 # In the clear part of the living room, facing the hall.
 PLAYER_START = (2.75, 3.4, 0.0)
 
-# Where Tom looks for her, one or two spots in each room, and where he comes from.
+# Where he looks for her, one or two spots in each room, and where he comes from.
 HUNT_SPOTS = ((2.75, 2.6), (1.4, 4.4), (4.3, 5.6), (1.5, 7.9), (5.75, 1.3), (5.75, 5.9), (9.4, 2.4), (7.4, 3.4), (7.9, 5.2), (8.6, 7.5))
 HATCH = (5.95, 7.98)
 
@@ -514,7 +532,9 @@ def forest():
     grow(("Fern",), 1500, 1.2, 0, 4, (0.8, 1.3), 1.4, 0.9)
     grow(("Branches",), 260, 1.0, 0, 3, (0.8, 1.4), 1.6, 0.6)
     grow(("GrassPatch",), 5200, 0.8, 0, 3, (0.8, 1.5), 0.6, 0.25)
-    return plants
+    # Cut back around the back porch, afterwards, so that the rest of the forest stays as it was.
+    deck = next(b for b in OUTSIDE if b.name == "BackPorch")
+    return [p for p in plants if _outside(p.x, p.y, (deck.x, (deck.y[0], deck.y[1] + 0.35))) > 0.55]
 
 
 def all_boxes():

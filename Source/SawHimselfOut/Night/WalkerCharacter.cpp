@@ -11,8 +11,11 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
+#include "Night/TalkingHeadComponent.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 #include "World/DoorActor.h"
 #include "World/HouseSubsystem.h"
@@ -75,7 +78,7 @@ void AWalkerCharacter::Wear(const TCHAR* OutfitPath)
 	Outfit->SetSkeletalMeshAsset(Clothes.Object);
 }
 
-void AWalkerCharacter::PutOnHead(UStaticMeshComponent* Part, const FVector& Offset, float Scale) const
+void AWalkerCharacter::PutOnHead(USceneComponent* Part, const FVector& Offset, float Scale) const
 {
 	const USkeletalMesh* Body = GetMesh()->GetSkeletalMeshAsset();
 	if (!Body)
@@ -96,7 +99,8 @@ void AWalkerCharacter::BeginPlay()
 	GetMesh()->GetChildrenComponents(/*bIncludeAllDescendants=*/false, Worn);
 	for (USceneComponent* Part : Worn)
 	{
-		if (USkeletalMeshComponent* Clothes = Cast<USkeletalMeshComponent>(Part))
+		// A head that talks is no piece of clothing. It has its own bone, and follows his.
+		if (USkeletalMeshComponent* Clothes = Cast<USkeletalMeshComponent>(Part); Clothes && !Clothes->IsA<UTalkingHeadComponent>())
 		{
 			Clothes->SetLeaderPoseComponent(GetMesh());
 		}
@@ -183,6 +187,13 @@ void AWalkerCharacter::StandStill()
 	}
 }
 
+void AWalkerCharacter::Say(const FString& Line, USoundBase* Voice)
+{
+	UHouseSubsystem* House = UHouseSubsystem::Get(this);
+	UGameplayStatics::SpawnSoundAttached(Voice, GetMesh(), TEXT("head"), FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, /*bStopWhenAttachedToDestroyed=*/true,
+		VoiceVolume, 1.f, 0.f, House ? House->GetAttenuation(VoiceReach) : nullptr);
+}
+
 bool AWalkerCharacter::HasArrived() const
 {
 	const AAIController* AI = GetAI();
@@ -251,7 +262,7 @@ void AWalkerCharacter::UpdateFootsteps(float DeltaSeconds)
 		++StepCount;
 		if (UHouseSubsystem* House = UHouseSubsystem::Get(this))
 		{
-			House->PlayStep(TEXT("Tom"), FVector(Foot.X, Foot.Y, GetActorLocation().Z - 85.f), StepVolume, StepReach, this);
+			House->PlayStep(TEXT("Tom"), FVector(Foot.X, Foot.Y, GetActorLocation().Z - 85.f), StepVolume, StepReach, this, StepsOverLoudBoard());
 		}
 	}
 }

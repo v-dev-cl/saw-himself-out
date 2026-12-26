@@ -11,8 +11,8 @@ Click one of these in the editor's Outliner and look at its Details panel. Those
 |---|---|
 | Rain, snow or clear | `Weather`: Weather, and Drops for how heavy |
 | How long the head start lasts | `NightDirector`: Head Start Seconds |
-| How long the hunt lasts | `PlayHunt` in `Source/SawHimselfOut/Story/StoryDirector.cpp`: one time if she called 911, one if she asked Carol |
-| What people say, and the order things happen in | The same file. [script.md](script.md) has every line |
+| How long until help comes | `HelpIsComing` in `PlayWindow` and `HurryHelp` in `PlayHunt`, both in `Source/SawHimselfOut/Story/StoryDirector.cpp` |
+| What people say, and the order things happen in | The same file. [script.md](script.md) has every line. A changed line needs a new recording: see [Tools/voices](../Tools/voices/README.md) |
 | Which lamps start on, and how bright | Each lamp in the `Lamps` folder |
 | How loud the TV and radio are to Tom | `Television` and `Radio` in the `Furniture` folder: Noise Radius |
 | How bright the whole picture is | `Exposure` in the `Sky` folder: Exposure Compensation |
@@ -25,7 +25,7 @@ Type these in the console (the key above Tab) before pressing Play in the editor
 | Command | What it does |
 |---|---|
 | `sho.Start 1` | Straight to the story. 0 is the start screen, 2 the tutorial, 3 just the house and Tom, -1 normal again |
-| `sho.Beat 4` | With `sho.Start 1`, which part: 0 tape, 1 packing, 2 message, 3 door, 4 tour, 5 locking up, 6 realtor, 7 hunt |
+| `sho.Beat 3` | With `sho.Start 1`, which part: 0 the evening, 1 the window, 2 the deputy, 3 the glass, 4 the hunt |
 | `sho.Pace 5` | People talk five times as fast |
 
 ## Check
@@ -34,8 +34,8 @@ Close the editor first. `UE` is the engine folder and `PROJECT` is the full path
 
 | What | How |
 |---|---|
-| Floor plan | `python -m unittest discover -s Tools` |
-| Everything else: controls, Tom, the police, menus, the story and both endings | `UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe PROJECT -ExecCmds="Automation RunTests SawHimselfOut;Quit" -unattended -RenderOffscreen -stdout` |
+| Floor plan, and that every line in the code has the same words as its recording | `python -m unittest discover -s Tools` |
+| Everything else: controls, Tom, the police, menus, voices, the story and both endings | `UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe PROJECT -ExecCmds="Automation RunTests SawHimselfOut;Quit" -unattended -RenderOffscreen -stdout` |
 | Whole house, played through | Same program, with `-FullStdOutLogOutput` and `-ExecCmds="py Tools/walkthrough.py"` using the script's full path. Look for `WALK_OK` |
 | Pictures of each room | Same again with `Tools/capture_views.py`. They go to `Saved/Views` |
 | Pictures of the weather, the TV, the woods and a hunt | Same again with `Tools/capture_night.py`. They go to `Saved/Night` |
@@ -54,11 +54,12 @@ Look for `EXPORT_OK`. The game is `Builds\Saw Himself Out\SawHimselfOut.exe`. To
 An exported game can break in ways the editor hides, so add `-Test` to make one in `Builds\Test` that can check itself. Run
 `Builds\Test\SawHimselfOut\Binaries\Win64\SawHimselfOut.exe` with
 `-ExecCmds="Automation RunTests SawHimselfOut;Quit" -unattended -RenderOffscreen -abslog=<full path to a new file>` and look for
-`Result={Success}` in that file. `SawHimselfOut.Tour` in there also saves pictures to `Builds\Test\SawHimselfOut\Saved\Tour` and logs the
+`Result={Success}` in that file. Run one copy at a time, with its sound on: side by side they get so slow that tests run out of time, and one test
+measures the music. `SawHimselfOut.Tour` in there also saves pictures to `Builds\Test\SawHimselfOut\Saved\Tour` and logs the
 speed in each place.
 
 - **Things loaded by name** in the code are left out of the export, unless their folder is listed in `Config/DefaultGame.ini`. Sounds go in
-  `/Game/Audio` and materials in `/Game/Materials`.
+  `/Game/Audio` and materials in `/Game/Materials`. The movements of the mouths are plain files in `Content/Speech`, listed there too.
 - **Plants** need materials marked for many copies. `import_assets.py` stops if one isn't.
 - **Tests find things by tag,** because the names in the Outliner don't exist in an exported game.
 - **The first time a new copy closes,** the window goes away at once, but the program can stay in the background for up to a
@@ -75,6 +76,8 @@ setup again from the right step. It replaces the whole level, so stop using it o
 |---|---|
 | `models` | Makes the models, the music and the sounds in `Art`, with Blender |
 | `heads` | Makes the three heads in `Art`, with Blender |
+| `voices` | Lets Unreal listen to the deputies, moves their faces with it, and brings in every recording |
+| `uniforms` | Sews the uniforms in Blender, on bodies from Unreal |
 | `import` | Brings `Art` into Unreal, and makes the materials again |
 | `clothes` | Dresses Tom and the deputies |
 | `house` | Builds the level from `house_layout.py`, and works out where Tom can walk |
@@ -82,6 +85,6 @@ setup again from the right step. It replaces the whole level, so stop using it o
 
 Each script says at the top how to run it by itself. To bring in only a few changed models, set `SHO_ONLY=Hat,Coat` before `import_assets.py`.
 
-These make what is in `Art`: `Tools/make_models.py`, `make_forest.py`, `make_heads.py`, `make_music.py`, `make_sounds.py`, and `cut_recordings.py`
-right after `make_sounds.py`.
+These make what is in `Art`: `Tools/make_models.py`, `make_forest.py`, `make_heads.py`, `make_cloth.py`, `sew_uniforms.py`, `make_music.py`, `make_sounds.py`,
+and `cut_recordings.py` right after `make_sounds.py`.
 [ASSETS.md](../ASSETS.md) says where everything came from.

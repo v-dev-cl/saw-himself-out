@@ -11,4 +11,5 @@ Builds/
 # Made by Tools/setup.ps1. Some of it is Epic's, so it must never be added here.
 Art/*
 !Art/Pictures/
+!Art/Voices/
 Content/

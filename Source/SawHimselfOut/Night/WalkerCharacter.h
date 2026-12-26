@@ -6,6 +6,7 @@
 
 class AAIController;
 class ADoorActor;
+class USoundBase;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -34,6 +35,9 @@ public:
 	void StandStill();
 	bool HasArrived() const;
 
+	/** Says a recorded line out loud. */
+	virtual void Say(const FString& Line, USoundBase* Voice);
+
 	/** Steps he has taken so far, counted as each foot lands. */
 	int32 GetStepCount() const { return StepCount; }
 
@@ -43,13 +47,16 @@ public:
 	bool HasClearView(const FVector& Point, const AActor* Ignore = nullptr) const;
 
 protected:
+	/** Knows which board in the hall is the loud one. */
+	virtual bool StepsOverLoudBoard() const { return false; }
+
 	/** Only one of these can be open in front of him at a time, and what he does about a locked one depends on who he is. */
 	virtual void OnLockedDoor(ADoorActor* Door) {}
 
 	void GoTo(const FVector& Where);
 	void Wear(const TCHAR* OutfitPath);
 	/** Hangs something on his head. The offset is right, forward and up from the top of his neck, in cm. */
-	void PutOnHead(UStaticMeshComponent* Part, const FVector& Offset, float Scale = 1.f) const;
+	void PutOnHead(USceneComponent* Part, const FVector& Offset, float Scale = 1.f) const;
 	AAIController* GetAI() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Clothes")
@@ -64,6 +71,8 @@ protected:
 	FVector Goal = FVector::ZeroVector;
 	float StepVolume = 1.8f;
 	float StepReach = 2200.f;
+	float VoiceVolume = 2.2f;
+	float VoiceReach = 1500.f;
 
 private:
 	void HandleDoorAhead();

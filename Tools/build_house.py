@@ -97,39 +97,23 @@ def build_item(p, folder, hidden=False, upright=False):
 def build_story():
     for item in house.ITEMS:
         build_item(item.prop, "Story", item.hidden, item.upright)
-    (x, y, z), (wide, deep, high) = house.BOX_PLACE
-    place = spawn(unreal.StoryItem, to_unreal(x, y, z), "BoxPlace", "Story")
-    place.get_editor_property("aim_box").set_box_extent(unreal.Vector(deep * 100, wide * 100, high * 100))
+    boxes = {p.name: p for p in house.PROPS}
+    for name in house.TAPED:
+        box = boxes[name]
+        actor = spawn(unreal.StaticMeshActor, to_unreal(box.x, box.y, box.z), name + "Tape", "Furniture", facing(box.facing))
+        actor.static_mesh_component.set_static_mesh(model("BoxTape"))
+        actor.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    for name, kind in house.TAPES:
+        # Out of sight until the story puts it on a box.
+        build_item(house.Prop(name, kind, 3.0, 1.0, 0, solid=False), "Story", hidden=True)
+    for name, ((x, y, z), (wide, deep, high)) in house.PLACES.items():
+        place = spawn(unreal.StoryItem, to_unreal(x, y, z), name, "Story")
+        place.get_editor_property("aim_box").set_box_extent(unreal.Vector(deep * 100, wide * 100, high * 100))
     for name, (where, bearing, pitch, view) in house.CAMERAS.items():
         camera = spawn(unreal.CameraActor, to_unreal(*where), name, "Story", unreal.Rotator(pitch=pitch, yaw=bearing))
         lens = camera.camera_component
         lens.set_editor_property("field_of_view", view)
         lens.set_editor_property("constrain_aspect_ratio", False)
-
-    # The interview room: a table, two chairs, a cup, and a light nobody has cleaned.
-    x, y, z = house.INTERVIEW
-    for name, kind, (w, d, h), (dx, dy, dz) in (("Floor", "lino", (4.2, 3.6, 0.1), (0, 0, -0.05)), ("Ceiling", "ceiling", (4.2, 3.6, 0.1), (0, 0, 2.65)),
-                                                ("West", "wall_bath", (0.1, 3.6, 2.6), (-2.05, 0, 1.3)), ("East", "wall_bath", (0.1, 3.6, 2.6), (2.05, 0, 1.3)),
-                                                ("North", "wall_bath", (4.2, 0.1, 2.6), (0, 1.75, 1.3)), ("South", "wall_bath", (4.2, 0.1, 2.6), (0, -1.75, 1.3)),
-                                                ("SkirtNorth", "trim", (4.0, 0.02, 0.12), (0, 1.69, 0.06)), ("SkirtWest", "trim", (0.02, 3.4, 0.12), (-1.99, 0, 0.06))):
-        actor = spawn(unreal.StaticMeshActor, to_unreal(x + dx, y + dy, z + dz), "Interview" + name, "Story")
-        actor.set_actor_scale3d(unreal.Vector(d, w, h))
-        actor.static_mesh_component.set_static_mesh(cube)
-        actor.static_mesh_component.set_material(0, material(kind))
-    top = house.MODELS["InterviewTable"]["top"][2]
-    for name, kind, dx, dy, dz, turn in (("Table", "InterviewTable", -0.25, 0.25, 0, 0), ("ChairNear", "dining_chair_02", 0.02, -0.52, 0, 12), ("ChairFar", "dining_chair_02", -0.42, 0.98, 0, 171),
-                                         ("Cup", "PaperCup", -0.10, 0.08, top, 0), ("Clock", "wall_clock", -0.9, 1.655, 1.75, 180)):
-        actor = spawn(unreal.StaticMeshActor, to_unreal(x + dx, y + dy, z + dz), "Interview" + name, "Story", facing(turn))
-        actor.static_mesh_component.set_static_mesh(model(kind))
-    lamp = spawn(unreal.PointLight, to_unreal(x - 0.25, y + 0.25, z + 2.35), "InterviewLight", "Story")
-    light = lamp.point_light_component
-    light.set_mobility(unreal.ComponentMobility.MOVABLE)
-    light.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-    light.set_editor_property("intensity", 9.0)
-    light.set_editor_property("attenuation_radius", 700)
-    light.set_editor_property("source_length", 60)
-    light.set_editor_property("source_radius", 3)
-    light.set_editor_property("light_color", unreal.Color(r=226, g=255, b=228))
     spawn(unreal.StoryDirector, to_unreal(6, 4.5, 1), "StoryDirector", "Story")
 
 

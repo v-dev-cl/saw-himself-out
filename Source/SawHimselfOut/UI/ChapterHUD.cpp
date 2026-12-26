@@ -10,9 +10,12 @@
 #include "GameFramework/GameUserSettings.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Components/AudioComponent.h"
 #include "Interaction/InteractionComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Night/NightDirector.h"
+#include "Night/WalkerCharacter.h"
 #include "Player/EllenCharacter.h"
 #include "Player/PhoneComponent.h"
 #include "Sound/SoundBase.h"
@@ -44,19 +47,69 @@ float AChapterHUD::GetReadingTime(const FText& Text)
 	return FMath::Max(2.2f, 1.1f + 0.055f * Text.ToString().Len());
 }
 
-void AChapterHUD::ShowThought(const APawn* Pawn, const FText& Text, float Seconds)
+USoundBase* AChapterHUD::FindVoice(const UObject* WorldContext, const FText& Text, FString* Id)
 {
-	ShowLine(Pawn, FText::GetEmpty(), Text, Seconds);
+	const FString Name = FTextInspector::GetKey(Text).Get(FString()).Replace(TEXT("."), TEXT("_"));
+	if (Id)
+	{
+		*Id = Name;
+	}
+	if (Name.IsEmpty() || Name.Contains(TEXT(" ")))
+	{
+		return nullptr;
+	}
+	const auto Load = [](const FString& File)
+	{
+		return LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/Voices/V_%s.V_%s"), *File, *File), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	};
+	const ANightDirector* Night = Cast<ANightDirector>(UGameplayStatics::GetActorOfClass(WorldContext, ANightDirector::StaticClass()));
+	USoundBase* Whisper = Night && Night->IsSomeoneInTheHouse() ? Load(Name + TEXT("_w")) : nullptr;
+	return Whisper ? Whisper : Load(Name);
 }
 
-void AChapterHUD::ShowLine(const APawn* Pawn, const FText& Speaker, const FText& Text, float Seconds)
+bool AChapterHUD::IsSpeaking() const
 {
-	if (AChapterHUD* HUD = GetHUDOf(Pawn))
+	return GetWorld()->GetTimeSeconds() < SpeakingEndsAt;
+}
+
+void AChapterHUD::ShowThought(const APawn* Pawn, const FText& Text, float Seconds)
+{
+	const AChapterHUD* HUD = GetHUDOf(Pawn);
+	if (HUD && (Text.IsEmpty() || !HUD->IsSpeaking()))
 	{
-		HUD->Speaker = Speaker;
-		HUD->Thought = Text;
-		HUD->ThoughtEndsAt = HUD->GetWorld()->GetTimeSeconds() + (Seconds > 0.f ? Seconds : GetReadingTime(Text));
+		ShowLine(Pawn, FText::GetEmpty(), Text, Seconds);
 	}
+}
+
+float AChapterHUD::ShowLine(const APawn* Pawn, const FText& Speaker, const FText& Text, float Seconds, AWalkerCharacter* Mouth)
+{
+	AChapterHUD* HUD = GetHUDOf(Pawn);
+	if (!HUD)
+	{
+		return 0.f;
+	}
+	FString Id;
+	USoundBase* Voice = FindVoice(Pawn, Text, &Id);
+	const float Takes = Voice ? Voice->GetDuration() + 0.25f : Seconds > 0.f ? Seconds : GetReadingTime(Text);
+	const double Now = HUD->GetWorld()->GetTimeSeconds();
+	HUD->Speaker = Speaker;
+	HUD->Thought = Text;
+	HUD->ThoughtEndsAt = Now + Takes;
+	HUD->SpeakingEndsAt = Voice ? Now + Takes : 0.0;
+	if (HUD->Speaking && HUD->Speaking->IsPlaying())
+	{
+		HUD->Speaking->FadeOut(0.08f, 0.f);
+	}
+	HUD->Speaking = nullptr;
+	if (Voice && Mouth)
+	{
+		Mouth->Say(Id, Voice);
+	}
+	else if (Voice)
+	{
+		HUD->Speaking = UGameplayStatics::SpawnSound2D(HUD, Voice, 1.2f);
+	}
+	return Takes;
 }
 
 FText AChapterHUD::GetThought() const
@@ -204,7 +257,7 @@ void AChapterHUD::BuildMenu()
 		Item.Pick = MoveTemp(Pick);
 	};
 	const auto Quit = [this] { UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, /*bIgnorePlatformRestrictions=*/false); };
-	const auto Again = [Game] { Game->Begin(EChapterStart::Story, Game->GetSave()->bHasCheckpoint ? Game->GetSave()->Checkpoint : EStoryBeat::Tape); };
+	const auto Again = [Game] { Game->Begin(EChapterStart::Story, Game->GetSave()->bHasCheckpoint ? Game->GetSave()->Checkpoint : EStoryBeat::Evening); };
 	if (!Game)
 	{
 		Add(LOCTEXT("Exit", "Exit"), Quit);
@@ -218,8 +271,8 @@ void AChapterHUD::BuildMenu()
 		{
 			Add(LOCTEXT("Continue", "Continue"), [Game, Again] { Game->Facts = Game->GetSave()->Facts; Again(); });
 		}
-		Add(LOCTEXT("Start", "Start"), [Game] { Game->Begin(EChapterStart::Story, EStoryBeat::Tape); });
-		Add(LOCTEXT("Skip", "Skip to the hunt"), [Game] { Game->Facts = FStoryFacts(); Game->Begin(EChapterStart::Story, EStoryBeat::Realtor); });
+		Add(LOCTEXT("Start", "Start"), [Game] { Game->Begin(EChapterStart::Story, EStoryBeat::Evening); });
+		Add(LOCTEXT("Skip", "Skip to the night"), [Game] { Game->Facts = FStoryFacts(); Game->Begin(EChapterStart::Story, EStoryBeat::Window); });
 		Add(LOCTEXT("Tutorial", "Tutorial"), [Game] { Game->Begin(EChapterStart::Tutorial); });
 		Add(LOCTEXT("Options", "Options"), [this] { OpenMenu(EMenuPage::Options); });
 		Add(LOCTEXT("ControlsPage", "Controls"), [this] { OpenMenu(EMenuPage::Controls); });
@@ -300,7 +353,7 @@ void AChapterHUD::BuildOptions()
 	Add(LOCTEXT("Screen", "Screen"), []
 	{
 		const UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings();
-		return Settings && Settings->GetFullscreenMode() == EWindowMode::Windowed ? LOCTEXT("Window", "Window") : LOCTEXT("Full", "Full screen");
+		return Settings && Settings->GetFullscreenMode() == EWindowMode::Windowed ? LOCTEXT("Window", "Window") : LOCTEXT("FullScreen", "Full screen");
 	}, [](int32)
 	{
 		if (UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings(); Settings && !GIsEditor)
@@ -579,6 +632,14 @@ void AChapterHUD::DrawCaption()
 	constexpr float Size = 31.f, Row = 42.f;
 	const TArray<FString> Lines = Wrap(Text.ToString(), Face, Size, Canvas->ClipX * 0.56f);
 	float Y = Canvas->ClipY - (150.f + Row * Lines.Num()) * Unit;
+	// Can't be seen at night, and by day it is what makes the words readable.
+	float Widest = 0.f;
+	for (const FString& Line : Lines)
+	{
+		Widest = FMath::Max(Widest, Measure(Line, Face, Size));
+	}
+	const FVector2D Half(Widest / 2.f + 20.f * Unit, 0.f), Top(Canvas->ClipX / 2.f, Y - (bThought ? 8.f : 38.f) * Unit);
+	DrawBox(FBox2D(Top - Half, FVector2D(Top.X + Half.X, Y + (Row * Lines.Num() + 6.f) * Unit)), FLinearColor(0.f, 0.f, 0.f, 0.45f));
 	if (!bThought)
 	{
 		DrawWords(Speaker.ToString(), Strong, 20.f, FVector2D(Canvas->ClipX / 2.f, Y - 30.f * Unit), Faint, 0.5f, 4.f);
@@ -658,7 +719,9 @@ void AChapterHUD::DrawPhone()
 	{
 		return;
 	}
-	const float Width = 372.f * Unit, Height = 520.f * Unit, Edge = 16.f * Unit;
+	// On a call it is at her ear, and only the name matters.
+	const bool bOnlyCall = !Phone->ShowsMessages();
+	const float Width = 372.f * Unit, Height = (bOnlyCall ? 76.f : 520.f) * Unit, Edge = 16.f * Unit;
 	const FVector2D Corner(Canvas->ClipX - Width - 56.f * Unit, Canvas->ClipY - Height - 96.f * Unit);
 	DrawBox(FBox2D(Corner, Corner + FVector2D(Width, Height)), FLinearColor(0.008f, 0.008f, 0.010f, 0.97f));
 	const FBox2D Glass(Corner + Edge, Corner + FVector2D(Width - Edge, Height - Edge));
@@ -669,6 +732,10 @@ void AChapterHUD::DrawPhone()
 	const FText State = Phone->IsSilenced() ? LOCTEXT("Silent", "SILENT") : LOCTEXT("Loud", "RING");
 	DrawWords(State.ToString(), Strong, 17.f, FVector2D(Glass.Max.X - 14.f * Unit, Glass.Min.Y + 12.f * Unit), Phone->IsSilenced() ? Dull : FLinearColor(0.85f, 0.45f, 0.10f), 1.f);
 
+	if (bOnlyCall)
+	{
+		return;
+	}
 	// Newest at the bottom, as many as fit.
 	float Y = Glass.Max.Y - 14.f * Unit;
 	const TArray<FPhoneMessage>& Messages = Phone->GetMessages();
@@ -868,6 +935,7 @@ void AChapterHUD::DrawCredits(float X, float Y)
 		{LOCTEXT("CreditMade", "Made with"), LOCTEXT("MadeWith", "Unreal Engine by Epic Games, and Blender")},
 		{LOCTEXT("CreditModels", "Furniture and surfaces"), LOCTEXT("Models", "Poly Haven (polyhaven.com), CC0")},
 		{LOCTEXT("CreditPeople", "People"), LOCTEXT("People", "Unreal's mannequin and MetaHuman head by Epic Games, aged and dressed for this game")},
+		{LOCTEXT("CreditVoices", "Voices"), LOCTEXT("Voices", "Made on a PC with Qwen3-TTS by the Qwen team, Apache License 2.0. The voices are invented, and nobody real was copied. Mouths move with Unreal's MetaHuman Animator.")},
 		{LOCTEXT("CreditSteps", "Footsteps"), LOCTEXT("Steps", "Recordings of wooden stairs and a wooden bridge by Gravity Sound, from Wikimedia Commons, CC BY 4.0 (creativecommons.org/licenses/by/4.0). Cut up, cleaned and filtered for this game.")},
 		{LOCTEXT("CreditMusic", "Music and other sounds"), LOCTEXT("MusicBy", "Made for this game")},
 		{LOCTEXT("CreditEngine", "Unreal Engine"), LOCTEXT("Epic", "This game uses Unreal\u00AE Engine. Unreal\u00AE is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal\u00AE Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights reserved.")}};

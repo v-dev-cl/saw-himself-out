@@ -31,8 +31,9 @@ public:
 	void SetShown(bool bShow);
 	bool IsShown() const { return !IsHidden(); }
 
-	/** Up in her arms, or back on the floor. */
-	void SetCarried(USceneComponent* By);
+	/** Up in her arms, or back on the floor. Where is forward, right and up from her eyes, in cm: held low against her chest,
+	 *  so she can still see over it. */
+	void SetCarried(USceneComponent* By, const FVector& Where = FVector(46.f, 0.f, -56.f), const FRotator& Turn = FRotator::ZeroRotator);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Item")
 	TObjectPtr<UStaticMeshComponent> Body;

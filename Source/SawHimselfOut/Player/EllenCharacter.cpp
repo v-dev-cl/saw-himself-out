@@ -105,6 +105,30 @@ void AEllenCharacter::UpdateCamera(float DeltaSeconds)
 	StepStrength = FMath::FInterpTo(StepStrength, FMath::Min(Speed / 200.f, 1.f), DeltaSeconds, 6.f);
 	const float Breath = FMath::Sin(GetWorld()->GetTimeSeconds() * 1.4f) * 0.35f;
 	Camera->SetRelativeLocation(FVector(0.f, FMath::Sin(StepPhase) * 0.9f * StepStrength, EyeHeightNow - FMath::Abs(FMath::Cos(StepPhase)) * 1.6f * StepStrength + Breath));
+	LyingAmount = FMath::FInterpConstantTo(LyingAmount, bLying ? 1.f : 0.f, DeltaSeconds, 0.9f);
+	if (LyingAmount > 0.f)
+	{
+		Camera->SetWorldLocation(FMath::Lerp(Camera->GetComponentLocation(), LyingHead + FVector(0.f, 0.f, Breath * 2.f), FMath::SmoothStep(0.f, 1.f, LyingAmount)));
+	}
+}
+
+void AEllenCharacter::LieDown(const FVector& Head)
+{
+	LyingHead = Head;
+	bLying = true;
+	LyingAmount = 1.f;
+}
+
+void AEllenCharacter::GetUp()
+{
+	if (bLying)
+	{
+		bLying = false;
+		if (UHouseSubsystem* House = UHouseSubsystem::Get(this))
+		{
+			House->PlaySoundAt(LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Lie_Down.Lie_Down")), GetActorLocation(), 0.35f, 500.f);
+		}
+	}
 }
 
 void AEllenCharacter::UpdateFlashlight(float DeltaSeconds)
@@ -281,6 +305,11 @@ void AEllenCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 void AEllenCharacter::OnMove(const FInputActionValue& Value)
 {
 	const FVector2D Direction = Value.Get<FVector2D>();
+	if (LyingAmount > 0.f)
+	{
+		GetUp();
+		return;
+	}
 	AddMovementInput(GetActorForwardVector(), Direction.Y);
 	AddMovementInput(GetActorRightVector(), Direction.X);
 }
@@ -309,6 +338,11 @@ void AEllenCharacter::OnToggleFlashlight()
 	if (UHouseSubsystem* House = UHouseSubsystem::Get(this))
 	{
 		House->PlaySoundAt(LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Switch.Switch")), Flashlight->GetComponentLocation(), 0.3f, 400.f, 1.25f);
+	}
+	if (!bHasFlashlight)
+	{
+		AChapterHUD::ShowThought(this, LOCTEXT("1.35", "The flashlight's in Dad's drawers."));
+		return;
 	}
 	if (bCarrying)
 	{

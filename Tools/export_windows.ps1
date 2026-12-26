@@ -16,4 +16,12 @@ if ($LASTEXITCODE -ne 0) { Write-Output "EXPORT_FAILED. The reason is near the e
 if (Select-String -Path $log -Pattern "fix material usage flag" -Quiet) { Write-Output "EXPORT_FAILED. Something would turn grey. Look for 'usage flag' in $log"; exit 1 }
 if (Test-Path $target) { Remove-Item -Recurse -Force $target }
 Move-Item "$builds\Windows" $target
+
+# The compiler leaves the path to Unreal in the program, and with it the name of your Windows account. This crosses the name out.
+$latin = [Text.Encoding]::GetEncoding(28591)
+$name = $latin.GetString([Text.Encoding]::UTF8.GetBytes((Split-Path $HOME -Leaf)))
+foreach ($program in Get-ChildItem "$target\SawHimselfOut\Binaries\Win64\*.exe") {
+    $text = $latin.GetString([IO.File]::ReadAllBytes($program.FullName))
+    [IO.File]::WriteAllBytes($program.FullName, $latin.GetBytes($text.Replace("\Users\$name\", "\Users\$('x' * $name.Length)\")))
+}
 Write-Output "EXPORT_OK $target"

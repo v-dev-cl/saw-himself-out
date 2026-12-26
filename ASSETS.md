@@ -1,7 +1,7 @@
 # Where everything came from
 
-This is about the finished game. **None of these files are in the public repository.** `Tools/setup.ps1`
-downloads them, copies them from your own Unreal, or makes them. `Tools/sources.json` has the exact address and checksum of every download.
+This is about the finished game. **Only the voices and one photo are in the public repository.** `Tools/setup.ps1`
+downloads the other files, copies them from your own Unreal, or makes them. `Tools/sources.json` has the exact address and checksum of every download.
 
 ## Poly Haven
 
@@ -84,14 +84,22 @@ Downloaded on 25 December 2026 to `Art/Recordings`. `Tools/cut_recordings.py` cu
 ## Epic Games
 
 - The mannequin and its walk animations, from Unreal 5.9's own templates. They move Tom and the deputies. The mannequin itself is never seen.
-- The head, eyes and skin detail of a MetaHuman that comes with Unreal 5.9. `Tools/make_heads.py` ages and paints it into three different men.
+- The head, eyes, teeth and skin detail of a MetaHuman that comes with Unreal 5.9. `Tools/make_heads.py` ages, fattens and paints it into different men.
+- The movements of the deputies' mouths, which Unreal's MetaHuman Animator works out from the recordings.
 
 They are part of the finished game under Epic's licenses.
 
+## Voices
+
+- Made on a PC with [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) by the Qwen team, Apache License 2.0. They are made by AI. The voices are invented
+  from written descriptions, and copy nobody real. `Tools/voices` has every line, every description and every step.
+- The recordings belong to the story, so [LICENSE-STORY.md](LICENSE-STORY.md) is about them too.
+
 ## Made for this game
 
-- Models, by `Tools/make_models.py` and `make_forest.py`: BareBulb, Bath, Batteries, Blanket, Branches, ChairMarks, Coat, Counter, Curtains, CurtainsWide, DeadTrunk, DeputyHat, Door, DoorChain, Fern, FirA, FirB, FirC, FirFarA, FirFarB, Flyers, Fridge, GrassPatch, Hat, HatchOpen, HatchRug, InterviewTable, Key, KeyHook, LightSwitch, Mattress, PaperCup, PoliceCar, PoliceDoorLeft, PoliceDoorRight, PoliceWheel, RainDrop, Sandwich, Sink, SnowFlake, Stump, Terrain, Thermostat, Toilet, Washer
-- The clothes of Tom and the deputies, and the sack over his head, by `Tools/dress_tom.py`
+- Models, by `Tools/make_models.py` and `make_forest.py`: BareBulb, Bath, Batteries, Bowl, BoxTape, BoxTapeAgain, Branches, BrokenPane, Coat, Counter, Curtains, CurtainsWide, DeadTrunk, DeputyHat, Door, Fern, FirA, FirB, FirC, FirFarA, FirFarB, Fridge, GlassShards, GrassPatch, Hat, HatchOpen, HatchRug, Key, KeyHook, LightSwitch, Mattress, PoliceCar, PoliceDoorLeft, PoliceDoorRight, PoliceWheel, Pot, RainDrop, Sink, SnowFlake, Stump, Terrain, Thermostat, Toilet, Washer
+- The clothes of Tom and the sack over his head, by `Tools/dress_tom.py`
+- The uniforms of the deputies, by `Tools/sew_uniforms.py`, with cloth from `Tools/make_cloth.py`. The county and its badge are invented
 - The photo in the hall is the game's own house by day, taken in Unreal
 - Music, by `Tools/make_music.py`
 - All other sounds, by `Tools/make_sounds.py`

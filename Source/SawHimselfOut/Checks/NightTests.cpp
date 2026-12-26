@@ -10,8 +10,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Night/DeputyCharacter.h"
 #include "Night/RescueScene.h"
+#include "Night/TalkingHeadComponent.h"
 #include "Night/SuspenseComponent.h"
 #include "Sound/SoundBase.h"
 #include "World/BatteryPickup.h"
@@ -39,6 +41,16 @@ bool FLampsNeedPower::RunTest(const FString&)
 		TestTrue(TEXT("Standing under it is easy to see"), Ellen->IsLit());
 		IInteractable::Execute_Interact(Switch, Ellen);
 		TestFalse(TEXT("The wall switch turns it off"), Hall->IsShining());
+		ALampActor* Desk = Find<ALampActor>(TEXT("EllenLamp"));
+		const int32 Glows = Desk->Body->GetMaterialSlotNames().IndexOfByPredicate([](FName Slot) { return Slot.ToString().EndsWith(TEXT("_light")); });
+		if (TestTrue(TEXT("The desk lamp has a bulb of its own"), Glows != INDEX_NONE))
+		{
+			const UMaterialInterface* Lit = Desk->Body->GetMaterial(Glows);
+			Desk->SetSwitchedOn(false);
+			TestTrue(TEXT("Which goes out with the lamp"), Desk->Body->GetMaterial(Glows) != Lit);
+			Desk->SetSwitchedOn(true);
+			TestTrue(TEXT("And comes back"), Desk->Body->GetMaterial(Glows) == Lit);
+		}
 		IInteractable::Execute_Interact(Switch, Ellen);
 		TestTrue(TEXT("And on again"), Hall->IsShining());
 
@@ -475,7 +487,7 @@ bool FSoundsExist::RunTest(const FString&)
 {
 	for (const TCHAR* Name : {
 		TEXT("Battery"), TEXT("Box_Drop"), TEXT("Box_Lift"), TEXT("Car_Door"), TEXT("Car_Engine"), TEXT("Car_Gravel"), TEXT("Car_Stop"), TEXT("Door_Break"),
-		TEXT("Door_Chain"), TEXT("Door_Open"), TEXT("Door_Rattle"), TEXT("Door_Shut"), TEXT("Floor_Creak_1"), TEXT("Floor_Creak_2"), TEXT("Floor_Creak_3"), TEXT("Hatch"),
+		TEXT("Door_Open"), TEXT("Door_Rattle"), TEXT("Door_Shut"), TEXT("Floor_Creak_1"), TEXT("Floor_Creak_2"), TEXT("Floor_Creak_3"), TEXT("Hatch"),
 		TEXT("Keys"), TEXT("Knock_Below"), TEXT("Knock_Slow"), TEXT("Lock"), TEXT("Menu_Move"), TEXT("Menu_Pick"), TEXT("Music_Hunt_1"), TEXT("Music_Hunt_2"),
 		TEXT("Music_Hunt_3"), TEXT("Music_Hunt_4"), TEXT("Music_Rescue"), TEXT("Music_Title"), TEXT("Paper"), TEXT("Phone_Buzz"), TEXT("Phone_Dial"), TEXT("Phone_Ring"),
 		TEXT("Phone_Send"), TEXT("Police_Radio"), TEXT("Power_Down"), TEXT("Radio_Static"), TEXT("Rain_Outside"), TEXT("Rain_Roof"), TEXT("Siren"), TEXT("Siren_Near"),
@@ -483,14 +495,58 @@ bool FSoundsExist::RunTest(const FString&)
 		TEXT("Step_Gravel_2"), TEXT("Step_Gravel_3"), TEXT("Step_Gravel_4"), TEXT("Step_Gravel_5"), TEXT("Step_Leaves_1"), TEXT("Step_Leaves_2"), TEXT("Step_Leaves_3"),
 		TEXT("Step_Leaves_4"), TEXT("Step_Leaves_5"), TEXT("Step_Tile_1"), TEXT("Step_Tile_2"), TEXT("Step_Tile_3"), TEXT("Step_Tile_4"), TEXT("Step_Tile_5"),
 		TEXT("Step_Tom_1"), TEXT("Step_Tom_2"), TEXT("Step_Tom_3"), TEXT("Step_Tom_4"), TEXT("Step_Tom_5"), TEXT("Step_Tom_6"), TEXT("Switch"), TEXT("TV_Static"),
-		TEXT("Tape_Hiss"), TEXT("Tape_Tear"), TEXT("Tom_Breath"), TEXT("Tom_Notice"), TEXT("Wind")})
+		TEXT("Tape_Tear"), TEXT("Tom_Breath"), TEXT("Tom_Notice"), TEXT("Wind"), TEXT("Bag"), TEXT("Bowl"), TEXT("Bowl_Sink"), TEXT("Broom"),
+		TEXT("Brush_Teeth"), TEXT("Drawer_1"), TEXT("Drawer_2"), TEXT("Drawer_3"), TEXT("Glass_Break"), TEXT("Hollow"), TEXT("Lie_Down"), TEXT("Soup"), TEXT("Stove_On"),
+		TEXT("Tape_Rip"), TEXT("Washer"), TEXT("Washer_Done")})
 	{
 		TestNotNull(Name, LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name)));
 	}
-	for (const TCHAR* Name : {TEXT("/Game/Materials/M_Tape.M_Tape"), TEXT("/Game/Materials/MI_Boots.MI_Boots"), TEXT("/Game/Materials/MI_Socks.MI_Socks"),
-		TEXT("/Game/Models/Head_Deputy/Head_Deputy/StaticMeshes/Head_Deputy.Head_Deputy")})
+	for (const TCHAR* Name : {TEXT("/Game/Materials/M_Tape.M_Tape"), TEXT("/Game/Characters/Talk_Deputy/Talk_Deputy/SkeletalMeshes/Talk_Deputy.Talk_Deputy")})
 	{
 		TestNotNull(Name, LoadObject<UObject>(nullptr, Name));
+	}
+	// Every line of the script, and the mouths to go with it.
+	TArray<FAssetData> Voices;
+	IAssetRegistry::GetChecked().GetAssetsByPath(TEXT("/Game/Audio/Voices"), Voices);
+	TestTrue(FString::Printf(TEXT("All the voices are there (%d)"), Voices.Num()), Voices.Num() >= 101);
+	for (const FAssetData& Voice : Voices)
+	{
+		const USoundBase* Line = Cast<USoundBase>(Voice.GetAsset());
+		TestTrue(FString::Printf(TEXT("%s can be heard"), *Voice.AssetName.ToString()), Line && Line->GetDuration() > 0.4f);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMouthsMove, "SawHimselfOut.Export.TheDeputiesMoveTheirMouths", LevelTest)
+bool FMouthsMove::RunTest(const FString&)
+{
+	FScript Script(*this);
+	const TSharedRef<double> Most = MakeShared<double>(0.0);
+	for (const bool bRuiz : {true, false})
+	{
+		const FString Line = bRuiz ? TEXT("3_20") : TEXT("6_10");
+		Script.Do([this, bRuiz, Line, Most]
+		{
+			*Most = 0.0;
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ADeputyCharacter* Deputy = PlayWorld()->SpawnActor<ADeputyCharacter>(FVector(260.0, 275.0, 92.0), FRotator::ZeroRotator, Params);
+			Deputy->SetIsRuiz(bRuiz);
+			USoundBase* Voice = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/Voices/V_%s.V_%s"), *Line, *Line));
+			if (TestNotNull(TEXT("The line"), Voice))
+			{
+				Deputy->Say(Line, Voice);
+			}
+		});
+		Script.Until(bRuiz ? TEXT("Ruiz moves his mouth") : TEXT("the other deputy moves his mouth"), 5.0, [Most]
+		{
+			for (const TPair<FName, float>& Shape : Find<ADeputyCharacter>()->GetTalkingHead()->GetMorphTargetCurves())
+			{
+				*Most = FMath::Max(*Most, FMath::Abs(static_cast<double>(Shape.Value)));
+			}
+			return Find<ADeputyCharacter>()->GetTalkingHead()->IsSaying() && *Most > 0.25;
+		});
+		Script.Do([] { Find<ADeputyCharacter>()->Destroy(); });
 	}
 	return true;
 }

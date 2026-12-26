@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -31,12 +32,17 @@ namespace
 	constexpr float BeamHalfAngle = 17.f;	// The bright part of the beam.
 	constexpr float SpotReach = 850.f;
 	constexpr float SpotSeconds = 0.9f;
+	constexpr float LightReach = 850.f;		// How far his own flashlight shows her.
+	constexpr float LightHalfAngle = 19.f;
+
+	/** The way a burglar would go from the kitchen window. Plan metres, turned into cm: X is north, Y is east. */
+	const FVector BurglarRoute[] = {FVector(790.0, 150.0, 90.0), FVector(560.0, 430.0, 90.0), FVector(440.0, 140.0, 90.0), FVector(260.0, 275.0, 90.0), FVector(130.0, 575.0, 90.0),
+		FVector(240.0, 940.0, 90.0), FVector(340.0, 740.0, 90.0), FVector(590.0, 575.0, 90.0), FVector(520.0, 790.0, 90.0), FVector(750.0, 860.0, 90.0)};
 }
 
 AVisitorCharacter::AVisitorCharacter()
 {
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SackMesh(TEXT("/Game/Characters/Tom/SK_TomSack.SK_TomSack"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Face(TEXT("/Game/Models/Head_Tom/Head_Tom/StaticMeshes/Head_Tom.Head_Tom"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> HatMesh(TEXT("/Game/Models/Hat/Hat/StaticMeshes/Hat.Hat"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Felt(TEXT("/Game/Materials/MI_Coat.MI_Coat"));
 	Wear(TEXT("/Game/Characters/Tom/SK_TomOutfit.SK_TomOutfit"));
@@ -45,10 +51,29 @@ AVisitorCharacter::AVisitorCharacter()
 	Sack->SetSkeletalMeshAsset(SackMesh.Object);
 	Sack->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	Head->SetStaticMesh(Face.Object);
-	PutOnHead(Head, FVector::ZeroVector);
 	Hat->SetStaticMesh(HatMesh.Object);
-	Hat->SetMaterial(0, Felt.Object);
+	// All of it, ribbon too: anything with a shine turns white in a flashlight this close.
+	for (int32 Slot = 0; Slot < Hat->GetNumMaterials(); ++Slot)
+	{
+		Hat->SetMaterial(Slot, Felt.Object);
+	}
+	PutOnHead(Hat, FVector(0.0, 1.0, 13.0));
+	VoiceVolume = 1.9f;
+	VoiceReach = 900.f;
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Beam(TEXT("/Game/Materials/M_FlashlightBeam.M_FlashlightBeam"));
+	Flashlight = CreateDefaultSubobject<USpotLightComponent>(TEXT("Flashlight"));
+	Flashlight->SetupAttachment(RootComponent);
+	Flashlight->SetRelativeLocation(FVector(36.f, 24.f, 22.f));
+	Flashlight->SetIntensityUnits(ELightUnits::Candelas);
+	Flashlight->SetIntensity(34.f);
+	Flashlight->SetInnerConeAngle(12.f);
+	Flashlight->SetOuterConeAngle(20.f);
+	Flashlight->SetAttenuationRadius(1500.f);
+	Flashlight->SetLightColor(FLinearColor(1.f, 0.86f, 0.62f));
+	Flashlight->SetVolumetricScatteringIntensity(1.4f);
+	Flashlight->SetLightFunctionMaterial(Beam.Object);
+	Flashlight->SetVisibility(false);
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> BreathSound(TEXT("/Game/Audio/Tom_Breath.Tom_Breath"));
 	Breath = CreateDefaultSubobject<UAudioComponent>(TEXT("Breath"));
@@ -56,7 +81,6 @@ AVisitorCharacter::AVisitorCharacter()
 	Breath->SetSound(BreathSound.Object);
 	Breath->SetVolumeMultiplier(1.7f);
 	Breath->bAutoActivate = false;
-	SetMasked(true);
 }
 
 void AVisitorCharacter::BeginPlay()
@@ -80,33 +104,38 @@ void AVisitorCharacter::BeginPlay()
 	}
 }
 
-void AVisitorCharacter::SetMasked(bool bMasked)
-{
-	Sack->SetVisibility(bMasked);
-	Head->SetVisibility(!bMasked);
-	PutOnHead(Hat, bMasked ? FVector(0.0, 1.0, 13.0) : FVector(0.0, 1.5, 12.0), bMasked ? 1.f : 0.96f);
-}
-
-void AVisitorCharacter::SetBoots(bool bOn)
-{
-	const TCHAR* Path = bOn ? TEXT("/Game/Materials/MI_Boots.MI_Boots") : TEXT("/Game/Materials/MI_Socks.MI_Socks");
-	Outfit->SetMaterialByName(TEXT("Boots"), LoadObject<UMaterialInterface>(nullptr, Path));
-	// Socks on a wooden floor. It is easy to forget he is in the house.
-	StepVolume = bOn ? 1.8f : 0.55f;
-	StepReach = bOn ? 2200.f : 900.f;
-}
-
 AEllenCharacter* AVisitorCharacter::FindEllen() const
 {
 	return Cast<AEllenCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
 }
 
-void AVisitorCharacter::BeginHunt()
+void AVisitorCharacter::BeginHunt(float Listen, const FVector& LookFirst)
 {
-	SetMasked(true);
-	SetBoots(true);
+	bBurglar = false;
+	Flashlight->SetVisibility(false);
 	StandStill();
 	Face(nullptr);
+	Breath->Play(FMath::FRandRange(0.f, 6.f));
+	if (Listen > 0.f)
+	{
+		EnterState(EVisitorState::Waiting);
+		ListenSeconds = Listen;
+		NoiseAt = LookFirst;
+		return;
+	}
+	EnterState(EVisitorState::Searching);
+}
+
+void AVisitorCharacter::BeginBurglary()
+{
+	bBurglar = true;
+	RouteStop = 0;
+	SearchSpeed = 85.f;
+	InvestigateSpeed = 135.f;
+	NoticeSeconds = 1.1f;
+	Flashlight->SetVisibility(true);
+	Face(nullptr);
+	Breath->SetVolumeMultiplier(1.1f);
 	Breath->Play(FMath::FRandRange(0.f, 6.f));
 	EnterState(EVisitorState::Searching);
 }
@@ -118,7 +147,8 @@ void AVisitorCharacter::EndHunt()
 
 void AVisitorCharacter::Leave()
 {
-	Breath->FadeOut(1.f, 0.f);
+	Breath->FadeOut(0.6f, 0.f);
+	Flashlight->SetVisibility(false);
 	EnterState(EVisitorState::Leaving);
 }
 
@@ -156,7 +186,8 @@ void AVisitorCharacter::EnterState(EVisitorState NewState)
 		break;
 	case EVisitorState::Leaving:
 	{
-		Movement->MaxWalkSpeed = ChaseSpeed;
+		// A burglar would run. He has no reason to.
+		Movement->MaxWalkSpeed = bBurglar ? 150.f : ChaseSpeed;
 		// Down the hatch if he is in the house, into the trees if he isn't.
 		const FBox2D House(FVector2D(-20.0, -20.0), FVector2D(920.0, 1220.0));
 		const FVector Hatch(798.0, 595.0, 90.0), Trees(1350.0, 1400.0, 60.0), OtherTrees(-600.0, 50.0, 60.0);
@@ -177,6 +208,11 @@ void AVisitorCharacter::ChooseNextRoom()
 {
 	if (Rooms.IsEmpty())
 	{
+		return;
+	}
+	if (bBurglar)
+	{
+		GoTo(BurglarRoute[RouteStop++ % UE_ARRAY_COUNT(BurglarRoute)]);
 		return;
 	}
 	const AEllenCharacter* Ellen = FindEllen();
@@ -220,6 +256,12 @@ void AVisitorCharacter::LeaveFor(const FVector& AwayFrom)
 
 void AVisitorCharacter::HearNoise(const FVector& Where, float Radius, const AActor* Maker)
 {
+	if (State == EVisitorState::Waiting && ListenSeconds > 0.f && Maker != this && FVector::Dist(Where, GetActorLocation()) < Radius)
+	{
+		// He takes his time, but that is where he goes first.
+		NoiseAt = Where;
+		return;
+	}
 	const bool bBusy = State != EVisitorState::Searching && State != EVisitorState::Investigating && State != EVisitorState::AtLockedDoor;
 	if (bBusy || Maker == this || FVector::Dist(Where, GetActorLocation()) > Radius)
 	{
@@ -250,10 +292,21 @@ bool AVisitorCharacter::CanSee(const AEllenCharacter* Ellen) const
 	const FVector Target = Ellen->GetPawnViewLocation();
 	const FVector ToHer = Target - GetEyes();
 
-	const float Reach = Ellen->IsLit() ? SightLit : Ellen->IsCrouched() ? SightDarkCrouched : SightDark;
+	const float Reach = Ellen->IsLit() || IsInHisLight(Ellen) ? SightLit : Ellen->IsCrouched() ? SightDarkCrouched : SightDark;
 	const float HalfAngle = State == EVisitorState::Chasing ? 100.f : SightHalfAngle;
 	const float Angle = FMath::RadiansToDegrees(FMath::Acos(GetActorForwardVector() | ToHer.GetSafeNormal2D()));
 	return ToHer.Size() <= Reach && Angle <= HalfAngle && HasClearView(Target, Ellen);
+}
+
+bool AVisitorCharacter::IsInHisLight(const AEllenCharacter* Ellen) const
+{
+	if (!Ellen || !Flashlight->IsVisible())
+	{
+		return false;
+	}
+	const FVector ToHer = Ellen->GetActorLocation() - Flashlight->GetComponentLocation();
+	return ToHer.Size() < LightReach && (ToHer.GetSafeNormal() | Flashlight->GetForwardVector()) > FMath::Cos(FMath::DegreesToRadians(LightHalfAngle))
+		&& HasClearView(Ellen->GetPawnViewLocation(), Ellen);
 }
 
 bool AVisitorCharacter::CanTouch(const AEllenCharacter* Ellen) const
@@ -364,16 +417,33 @@ void AVisitorCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	AEllenCharacter* Ellen = FindEllen();
-	if (!Ellen || State == EVisitorState::Waiting || State == EVisitorState::Caught)
+	if (Flashlight->IsVisible())
+	{
+		// Over the floor and the furniture, and now and then up along a wall.
+		const float Time = GetWorld()->GetTimeSeconds();
+		const FRotator Wanted = GetActorRotation() + FRotator(-13.f + 11.f * FMath::Sin(Time * 0.8f), 24.f * FMath::Sin(Time * 0.55f), 0.f);
+		Flashlight->SetWorldRotation(FMath::RInterpTo(Flashlight->GetComponentRotation(), Wanted, DeltaSeconds, 4.f));
+	}
+	if (!Ellen || State == EVisitorState::Caught)
 	{
 		return;
 	}
 	StateSeconds += DeltaSeconds;
+	if (State == EVisitorState::Waiting)
+	{
+		if (ListenSeconds > 0.f && StateSeconds > ListenSeconds)
+		{
+			ListenSeconds = 0.f;
+			Goal = NoiseAt;
+			EnterState(EVisitorState::Investigating);
+		}
+		return;
+	}
 	if (State == EVisitorState::Leaving)
 	{
 		const FVector ToHim = GetActorLocation() - Ellen->GetPawnViewLocation();
 		const bool bInView = (ToHim.GetSafeNormal() | Ellen->GetControlRotation().Vector()) > 0.6 && HasClearView(Ellen->GetPawnViewLocation(), Ellen);
-		if ((!bInView && StateSeconds > 2.f) || StateSeconds > 14.f)
+		if ((!bInView && StateSeconds > (bBurglar ? 0.4f : 2.f)) || StateSeconds > 14.f)
 		{
 			Destroy();
 		}
@@ -418,8 +488,16 @@ void AVisitorCharacter::Tick(float DeltaSeconds)
 				Playing->SetOn(false);
 				Playing = nullptr;
 			}
+			if (bBurglar && State == EVisitorState::Searching && LookSeconds > 1.1f && LookSeconds - DeltaSeconds <= 1.1f)
+			{
+				if (UHouseSubsystem* House = UHouseSubsystem::Get(this))
+				{
+					const FString Drawer = FString::Printf(TEXT("Drawer_%d"), DrawersOpened++ % 3 + 1);
+					House->PlaySoundAt(LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), *Drawer, *Drawer)), GetActorLocation() + GetActorForwardVector() * 40.f, 1.f, 2400.f);
+				}
+			}
 			AddActorWorldRotation(FRotator(0.f, 75.f * FMath::Sin(LookSeconds * 1.6f) * DeltaSeconds * 1.6f, 0.f));
-			if (LookSeconds > (State == EVisitorState::Investigating ? 3.5f : 2.2f))
+			if (LookSeconds > (bBurglar ? 5.2f : State == EVisitorState::Investigating ? 3.5f : 2.2f))
 			{
 				EnterState(EVisitorState::Searching);
 			}
@@ -482,7 +560,12 @@ void AVisitorCharacter::Tick(float DeltaSeconds)
 		}
 		if (StateSeconds > ForceEvery)
 		{
-			if (LockedDoor->ForceLock())
+			if (bBurglar)
+			{
+				// Somebody is in there. He leaves it, for now.
+				EnterState(EVisitorState::Searching);
+			}
+			else if (LockedDoor->ForceLock())
 			{
 				Goal = Ellen->GetActorLocation();
 				EnterState(EVisitorState::Investigating);

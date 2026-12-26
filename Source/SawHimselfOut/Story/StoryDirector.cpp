@@ -5,15 +5,25 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/SpotLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Night/DeputyCharacter.h"
+#include "Night/RescueScene.h"
 #include "Night/SuspenseComponent.h"
 #include "Night/VisitorCharacter.h"
 #include "Player/EllenCharacter.h"
@@ -24,6 +34,7 @@
 #include "World/DoorActor.h"
 #include "World/HouseSubsystem.h"
 #include "World/LampActor.h"
+#include "World/PoliceCarActor.h"
 #include "World/StoryItem.h"
 #include "World/WeatherActor.h"
 
@@ -35,8 +46,9 @@ namespace
 {
 	TAutoConsoleVariable<float> PaceVariable(TEXT("sho.Pace"), 1.f, TEXT("How fast the story talks and waits. 1 is normal. Tests use more."));
 
-	const FText SaysEllen = LOCTEXT("Ellen", "ELLEN"), SaysTom = LOCTEXT("Tom", "TOM"), SaysRuiz = LOCTEXT("Ruiz", "RUIZ"), SaysCarol = LOCTEXT("CarolSays", "CAROL"), SaysDispatcher = LOCTEXT("Dispatcher", "DISPATCHER");
-	const FText FromCarol = LOCTEXT("Carol", "Carol Dietz"), FromStranger = LOCTEXT("Unknown", "Unknown number"), FromTom = LOCTEXT("TomText", "Tom Haskell");
+	const FText SaysEllen = LOCTEXT("Ellen", "ELLEN"), SaysDanny = LOCTEXT("Danny", "DANNY"), SaysRuiz = LOCTEXT("Ruiz", "RUIZ"), SaysDispatcher = LOCTEXT("Dispatcher", "DISPATCHER"),
+		SaysMan = LOCTEXT("Man", "THE MAN");
+	const FText FromDanny = LOCTEXT("DannyText", "Danny"), FromMovers = LOCTEXT("Movers", "Buckeye Movers"), FromCounty = LOCTEXT("County", "County 911");
 
 	/** Where the packed boxes go, against the back door: plan position in metres. */
 	const FVector StackSpots[] = {FVector(2.33, 8.64, 0.0), FVector(2.12, 8.63, 0.342), FVector(1.50, 8.64, 0.684)};
@@ -48,7 +60,9 @@ namespace
 		return FVector(Y * 100.0, X * 100.0, Z * 100.0);
 	}
 
-	constexpr float TomWalk = 150.f;
+	constexpr float RuizWalk = 165.f;
+	/** How far a whisper into a phone can be heard. */
+	constexpr float WhisperNoise = 330.f;
 }
 
 AStoryDirector::AStoryDirector()
@@ -80,13 +94,16 @@ void AStoryDirector::Until(TFunction<bool()> Condition, float AtMost)
 
 void AStoryDirector::Line(const FText& Speaker, const FText& Text)
 {
-	const float Seconds = AChapterHUD::GetReadingTime(Text);
-	Do([this, Speaker, Text, Seconds]
+	const TSharedRef<float> Takes = MakeShared<float>(0.f);
+	Add([this, Speaker, Text, Takes]
 	{
 		UE_LOG(LogStory, Log, TEXT("%s: %s"), Speaker.IsEmpty() ? TEXT("(thought)") : *Speaker.ToString(), *Text.ToString());
-		AChapterHUD::ShowLine(GetEllen(), Speaker, Text, Seconds + 0.2f);
-	});
-	Wait(Seconds + 0.35f);
+		*Takes = AChapterHUD::ShowLine(GetEllen(), Speaker, Text, 0.f, Speaker.EqualTo(SaysRuiz) ? GetRuiz() : nullptr);
+		if (Speaker.EqualTo(SaysEllen) && Night->IsSomeoneInTheHouse())
+		{
+			UHouseSubsystem::Get(this)->MakeNoise(GetEllen()->GetActorLocation(), WhisperNoise, GetEllen());
+		}
+	}, [Takes](float Since) { return Since * PaceVariable.GetValueOnGameThread() >= *Takes + 0.1f; });
 }
 
 void AStoryDirector::Think(const FText& Text)
@@ -116,20 +133,18 @@ void AStoryDirector::Aim(const FText& NewObjective)
 	Do([this, NewObjective] { GetHUD()->SetObjective(NewObjective); });
 }
 
-void AStoryDirector::Tear(const FText& Stamp, TFunction<void()> InTheDark)
+void AStoryDirector::Later(const FText& Stamp, TFunction<void()> InTheDark, float DarkSeconds)
 {
 	Do([this]
 	{
-		Night->GetSuspense()->Tear(0.9f);
-		GetHUD()->FadeBlack(1.f, 0.35f);
+		GetHUD()->FadeBlack(1.f, 0.8f);
 		GetHUD()->SetObjective(FText::GetEmpty());
 	});
-	Wait(0.9f);
-	Do(MoveTemp(InTheDark));
-	Do([this, Stamp] { GetHUD()->ShowStamp(Stamp); });
 	Wait(1.f);
-	Do([this] { GetHUD()->FadeBlack(0.f, 0.8f); });
-	Wait(0.6f);
+	Do(MoveTemp(InTheDark));
+	Wait(DarkSeconds);
+	Do([this, Stamp] { GetHUD()->ShowStamp(Stamp); GetHUD()->FadeBlack(0.f, 1.2f); });
+	Wait(0.8f);
 }
 
 void AStoryDirector::GetHerInside()
@@ -258,12 +273,6 @@ void AStoryDirector::Thought(const FText& Text) const
 	AChapterHUD::ShowThought(GetEllen(), Text, AChapterHUD::GetReadingTime(Text));
 }
 
-void AStoryDirector::Clue(const TCHAR* Name, const FText& Text)
-{
-	Game->Facts.Clues.Add(Name);
-	Thought(Text);
-}
-
 void AStoryDirector::Sound(const TCHAR* Name, const FVector& Where, float Volume, float HowFar) const
 {
 	UHouseSubsystem::Get(this)->PlaySoundAt(LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name)), Where, Volume, HowFar);
@@ -274,14 +283,25 @@ void AStoryDirector::Sound2D(const TCHAR* Name, float Volume) const
 	UGameplayStatics::PlaySound2D(this, LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name)), Volume);
 }
 
-void AStoryDirector::LookThrough(const TCHAR* CameraTag) const
+UAudioComponent* AStoryDirector::Loop(const TCHAR* Name, const FVector& Where, float Volume, float HowFar) const
 {
-	GetWorld()->GetFirstPlayerController()->SetViewTarget(Find<ACameraActor>(CameraTag));
+	return UGameplayStatics::SpawnSoundAtLocation(this, LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name)), Where, FRotator::ZeroRotator, Volume, 1.f, 0.f,
+		UHouseSubsystem::Get(this)->GetAttenuation(HowFar));
 }
 
-void AStoryDirector::LookThroughHer() const
+void AStoryDirector::LookThrough(const TCHAR* CameraTag, float BlendSeconds) const
 {
-	GetWorld()->GetFirstPlayerController()->SetViewTarget(GetEllen());
+	GetWorld()->GetFirstPlayerController()->SetViewTargetWithBlend(Find<ACameraActor>(CameraTag), BlendSeconds, VTBlend_Cubic);
+}
+
+void AStoryDirector::LookThroughHer(float BlendSeconds) const
+{
+	GetWorld()->GetFirstPlayerController()->SetViewTargetWithBlend(GetEllen(), BlendSeconds, VTBlend_Cubic);
+}
+
+ADeputyCharacter* AStoryDirector::GetRuiz() const
+{
+	return Officer ? Officer.Get() : Night && Night->GetRescue() ? Night->GetRescue()->GetDeputy(true) : nullptr;
 }
 
 void AStoryDirector::FreezeEllen(bool bFreeze) const
@@ -298,7 +318,7 @@ void AStoryDirector::PutEllen(float PlanX, float PlanY, float Yaw) const
 	GetWorld()->GetFirstPlayerController()->SetControlRotation(FRotator(-4.f, Yaw, 0.f));
 }
 
-bool AStoryDirector::IsLookingAt(const FVector& Point, float Degrees, float Distance) const
+bool AStoryDirector::IsLookingAt(const FVector& Point, float Degrees, float Distance, float Slack) const
 {
 	FVector Eyes;
 	FRotator View;
@@ -310,7 +330,7 @@ bool AStoryDirector::IsLookingAt(const FVector& Point, float Degrees, float Dist
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(StoryLook), /*bTraceComplex=*/false, GetEllen());
 	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByChannel(Hit, Eyes, Point, ECC_Visibility, Params) || FVector::Dist(Hit.ImpactPoint, Point) < 25.0;
+	return !GetWorld()->LineTraceSingleByChannel(Hit, Eyes, Point, ECC_Visibility, Params) || FVector::Dist(Hit.ImpactPoint, Point) < Slack;
 }
 
 bool AStoryDirector::IsEllenIn(const TCHAR* Room) const
@@ -334,7 +354,7 @@ void AStoryDirector::Reach(EStoryBeat NewBeat)
 	{
 		UE_LOG(LogStory, Log, TEXT("Beat %d"), static_cast<int32>(NewBeat));
 		Beat = NewBeat;
-		if (NewBeat > EStoryBeat::Packing)
+		if (NewBeat > EStoryBeat::Evening)
 		{
 			Game->ReachCheckpoint(NewBeat);
 		}
@@ -371,32 +391,24 @@ void AStoryDirector::BeginPlay()
 		}
 		const EStoryBeat From = Game->GetBeat();
 		SetTheScene(From);
-		if (From <= EStoryBeat::Tape) { PlayTape(); }
-		if (From <= EStoryBeat::Packing) { PlayPacking(); }
-		if (From <= EStoryBeat::Message) { PlayMessage(); }
-		if (From <= EStoryBeat::Door) { PlayDoor(); }
-		// The tour and the goodbye follow from her choice at the door.
-		if (From == EStoryBeat::Tour) { MeetTom(5.6f, 1.2f, 0.f); PlayTour(); PlayGoodbye(); }
-		if (From <= EStoryBeat::LockUp) { PlayLockUp(); }
-		if (From <= EStoryBeat::Realtor) { PlayRealtor(); }
+		if (From <= EStoryBeat::Evening) { PlayEvening(); }
+		if (From <= EStoryBeat::Window) { PlayWindow(); }
+		if (From <= EStoryBeat::Deputy) { PlayDeputy(); }
+		if (From <= EStoryBeat::Glass) { PlayGlass(); }
 		PlayHunt();
 	});
 }
+
+// The house
 
 void AStoryDirector::SetTheScene(EStoryBeat From)
 {
 	Beat = From;
 	SetLamp(TEXT("HallLight"), false);
 	SetLamp(TEXT("BathroomLight"), false);
-	if (From > EStoryBeat::Packing)
-	{
-		while (BoxesStacked < BoxCount)
-		{
-			StackBox(BoxesStacked);
-		}
-	}
 	Door(TEXT("Door_Closet"))->SetOpen(true);
-	Item(TEXT("KeyOnHook"))->SetShown(From > EStoryBeat::LockUp);
+	Door(TEXT("Door_Back"))->SetRefusal(true, LOCTEXT("BackDoor", "The boxes. I'd have to move every one of them."));
+	GetEllen()->SetHasFlashlight(From > EStoryBeat::Evening);
 	HallGlow = GetWorld()->SpawnActor<APointLight>(Plan(5.75, 2.6, 2.25), FRotator::ZeroRotator);
 	UPointLightComponent* Glow = CastChecked<UPointLightComponent>(HallGlow->GetLightComponent());
 	Glow->SetMobility(EComponentMobility::Movable);
@@ -406,24 +418,130 @@ void AStoryDirector::SetTheScene(EStoryBeat From)
 	Glow->SetSourceRadius(40.f);
 	Glow->SetSpecularScale(0.2f);
 	Glow->SetLightColor(FLinearColor(1.f, 0.62f, 0.34f));
-
-	// Small things to find. Nothing makes her look.
-	Item(TEXT("Sandwich"))->SetUse(LOCTEXT("Look", "Look"), [this] { Clue(TEXT("Sandwich"), LOCTEXT("1.20", "I bought two sandwiches. I'm sure I bought two.")); Item(TEXT("Sandwich"))->ClearUse(); });
-	Item(TEXT("Thermostat"))->SetUse(LOCTEXT("Look", "Look"), [this] { Clue(TEXT("Thermostat"), LOCTEXT("1.21", "I turned this off this morning.")); Item(TEXT("Thermostat"))->ClearUse(); });
-	Item(TEXT("Blanket"))->SetUse(LOCTEXT("Look", "Look"), [this] { Clue(TEXT("Blanket"), LOCTEXT("1.22", "Dad's old blanket. I thought I packed this.")); Item(TEXT("Blanket"))->ClearUse(); });
-	Item(TEXT("HallPortrait"))->SetUse(LOCTEXT("LookPhoto", "Look at the photo"), [this] { Thought(LOCTEXT("1.24", "He kept saying the house was noisy. I told him all old houses are noisy.")); });
-	Item(TEXT("Fridge"))->SetUse(LOCTEXT("ReadNotes", "Read Carol's notes"), [this]
+	// The little that comes in through the curtains of her room, once her eyes are used to the dark.
+	NightGlow = GetWorld()->SpawnActor<APointLight>(Plan(9.25, 8.45, 1.75), FRotator::ZeroRotator);
+	Glow = CastChecked<UPointLightComponent>(NightGlow->GetLightComponent());
+	Glow->SetMobility(EComponentMobility::Movable);
+	Glow->SetIntensityUnits(ELightUnits::Candelas);
+	Glow->SetIntensity(0.75f);
+	Glow->SetAttenuationRadius(620.f);
+	Glow->SetSourceRadius(45.f);
+	Glow->SetSpecularScale(0.1f);
+	Glow->SetLightColor(FLinearColor(0.42f, 0.60f, 1.f));
+	Glow->SetVisibility(false);
+	Item(TEXT("HallPortrait"))->SetUse(LOCTEXT("LookPhoto", "Look at the photo"), [this] { Thought(LOCTEXT("1.34", "Hi, Dad.")); });
+	WatchHerLook();
+	if (From > EStoryBeat::Evening)
 	{
-		GetHUD()->ShowNote(LOCTEXT("1.25", "BUYERS\n\nTom Haskell, Columbus.\nSerious!! Wife, 2 kids.\nWill confirm day.\n\nEllen cell 555-0142"));
-	});
-	if (From >= EStoryBeat::Realtor)
+		MakeItNight();
+	}
+	if (From > EStoryBeat::Window)
+	{
+		BreakWindow();
+	}
+	if (From >= EStoryBeat::Glass)
+	{
+		// Ruiz went through every room.
+		SetLamp(TEXT("HallLight"), true);
+		SetLamp(TEXT("KitchenLight"), true);
+		Door(TEXT("Door_Closet"))->SetOpen(true);
+		for (const TCHAR* Name : {TEXT("Door_Ellen"), TEXT("Door_Bathroom"), TEXT("Door_Dad"), TEXT("Door_Utility")})
+		{
+			Door(Name)->SetOpen(true);
+		}
+	}
+}
+
+void AStoryDirector::MakeItNight()
+{
+	while (BoxesStacked < BoxCount)
+	{
+		TapeUp(BoxesStacked);
+		StackBox(BoxesStacked);
+	}
+	for (const TCHAR* Name : {TEXT("LivingLamp"), TEXT("DadsLamp"), TEXT("EllenLamp"), TEXT("HallLight"), TEXT("KitchenLight"), TEXT("BathroomLight"), TEXT("PorchLight")})
+	{
+		SetLamp(Name, false);
+	}
+	for (const TCHAR* Name : {TEXT("Door_Ellen"), TEXT("Door_Bathroom"), TEXT("Door_Dad"), TEXT("Door_Utility"), TEXT("Door_Front"), TEXT("Door_Closet")})
+	{
+		// Dad's closet too. It has never once stayed shut.
+		Door(Name)->SetOpen(false);
+	}
+	HallGlow->GetLightComponent()->SetIntensity(0.10f);
+	NightGlow->GetLightComponent()->SetVisibility(true);
+	Item(TEXT("Pot"))->SetShown(false);
+	Item(TEXT("HerBowl"))->SetShown(true);
+	Item(TEXT("KitchenTrash"))->SetActorLocationAndRotation(Plan(6.98, -1.02), FRotator(0.f, 40.f, 0.f));
+	Item(TEXT("KeyOnHook"))->SetShown(true);
+	Door(TEXT("Door_Front"))->SetStoryUse(FText::GetEmpty(), nullptr);
+	if (!bRugTurned)
+	{
+		bRugTurned = true;
+		Item(TEXT("HatchRug"))->AddActorWorldRotation(FRotator(0.f, 180.f, 0.f));
+	}
+	// Whoever was in her boxes taped them shut again.
+	AStoryItem* Again = Item(TEXT("TapeAgain"));
+	Again->SetShown(true);
+	Again->AttachToActor(Item(TEXT("PackingBox3")), FAttachmentTransformRules(EAttachmentRule::SnapToTarget, false));
+	GetEllen()->SetHasFlashlight(true);
+	GetEllen()->SetFlashlight(false);
+}
+
+void AStoryDirector::BreakWindow()
+{
+	if (bWindowBroken)
 	{
 		return;
 	}
-	// Dad's closet opens again a moment after she shuts it. Tom will know how to keep it shut.
+	bWindowBroken = true;
+	// Only out of sight. Nobody climbs through here, and somebody would like you to notice.
+	for (const TCHAR* Name : {TEXT("Window_north_1"), TEXT("Trim_north_1_bar"), TEXT("Trim_north_1_post")})
+	{
+		Find<AActor>(Name)->SetActorHiddenInGame(true);
+	}
+	Item(TEXT("BrokenPane"))->SetShown(true);
+	Item(TEXT("GlassShards"))->SetShown(true);
+	WindowRain = Loop(TEXT("Rain_Outside"), Plan(3.6, 9.2, 1.4), 0.55f, 900.f);
+}
+
+void AStoryDirector::MakeItDay()
+{
+	Find<AWeatherActor>(TEXT("Weather"))->SetWeather(EWeather::Clear);
+	UHouseSubsystem::Get(this)->SetPower(true);
+	UDirectionalLightComponent* Sun = CastChecked<UDirectionalLightComponent>(Find<ADirectionalLight>(TEXT("Moon"))->GetLightComponent());
+	Sun->SetWorldRotation(FRotator(-24.f, 38.f, 0.f));
+	Sun->SetIntensity(1.9f);
+	Sun->SetLightColor(FLinearColor(1.f, 0.90f, 0.76f));
+	USkyLightComponent* Sky = Find<ASkyLight>(TEXT("SkyGlow"))->GetLightComponent();
+	Sky->SetIntensity(1.5f);
+	Sky->SetLightColor(FLinearColor(0.80f, 0.90f, 1.f));
+	UExponentialHeightFogComponent* Fog = Find<AExponentialHeightFog>(TEXT("NightFog"))->GetComponent();
+	Fog->SetFogInscatteringColor(FLinearColor(0.42f, 0.47f, 0.52f));
+	Fog->SetFogDensity(0.03f);
+	HallGlow->SetActorHiddenInGame(true);
+	NightGlow->SetActorHiddenInGame(true);
+	if (WindowRain)
+	{
+		WindowRain->Stop();
+	}
+}
+
+void AStoryDirector::ShineDay(float PlanX, float PlanY, float Height, float Candelas) const
+{
+	UPointLightComponent* Glow = CastChecked<UPointLightComponent>(HallGlow->GetLightComponent());
+	HallGlow->SetActorHiddenInGame(false);
+	HallGlow->SetActorLocation(Plan(PlanX, PlanY, Height));
+	Glow->SetIntensity(Candelas);
+	Glow->SetLightColor(FLinearColor(0.90f, 0.95f, 1.f));
+}
+
+void AStoryDirector::WatchHerLook()
+{
+	// Dad's closet opens again a moment after she shuts it. Until the night, that is.
 	Meanwhile([this, Shut = 0.f, bSaid = false](float Delta) mutable
 	{
-		if (Beat == EStoryBeat::Tour || Beat >= EStoryBeat::Realtor)
+		if (Beat > EStoryBeat::Evening)
 		{
 			return true;
 		}
@@ -435,41 +553,63 @@ void AStoryDirector::SetTheScene(EStoryBeat From)
 			if (!bSaid && IsEllenIn(TEXT("dad")))
 			{
 				bSaid = true;
-				Thought(LOCTEXT("1.23", "It never stays shut. It never has."));
+				Thought(LOCTEXT("1.36", "Every single time."));
 			}
 		}
 		return false;
 	});
-	// Things she remarks on once, if she happens to do them.
-	Meanwhile([this](float) mutable
+	// Things she remarks on once, if she happens to do them while it is still an ordinary evening.
+	const auto Remark = [this](const FText& Text, TFunction<bool(float)> Notices)
 	{
-		if (EllenTo(5.75f, 5.2f) > 45.f || Night->GetPhase() != ENightPhase::Evening || Tom)
+		Meanwhile([this, Text, Notices](float Delta)
 		{
-			return Beat >= EStoryBeat::Realtor;
-		}
-		Thought(LOCTEXT("1.04", "Still there. I used to jump over that one."));
-		return true;
-	});
-	Meanwhile([this](float)
+			if (Beat > EStoryBeat::Evening)
+			{
+				return true;
+			}
+			if (!Notices(Delta) || !GetHUD()->GetThought().IsEmpty())
+			{
+				return false;
+			}
+			Thought(Text);
+			return true;
+		});
+	};
+	Remark(LOCTEXT("1.23", "Still there. I used to jump over that one."), [this](float) { return EllenTo(5.75f, 5.2f) < 45.f; });
+	Remark(LOCTEXT("1.28", "Behind the door. Who puts a light switch behind the door?"), [this](float) { return Find<ALampActor>(TEXT("HallLight"))->IsSwitchedOn() && IsEllenIn(TEXT("dad")); });
+	Remark(LOCTEXT("1.24", "God, it's really coming down."), [this](float) { return GetEllen()->GetActorLocation().X < -70.0; });
+	Remark(LOCTEXT("1.33", "He screwed the storm windows shut every October. Every single one."), [this, Stared = 0.f](float Delta) mutable
 	{
-		if (!Find<ALampActor>(TEXT("HallLight"))->IsSwitchedOn() || !IsEllenIn(TEXT("dad")) || Tom)
-		{
-			return Beat >= EStoryBeat::Door;
-		}
-		Thought(LOCTEXT("1.05", "Behind the door. Who puts a switch behind the door?"));
-		return true;
+		Stared = IsLookingAt(Plan(2.5, 0.0, 1.5), 14.f, 260.f) || IsLookingAt(Plan(9.25, 0.0, 1.5), 14.f, 260.f) ? Stared + Delta : 0.f;
+		return Stared > 1.2f;
 	});
-	Meanwhile([this, Stared = 0.f](float Delta) mutable
+
+	// Five small things. They only count if she can see them, and nobody says a word until the end.
+	const auto Sign = [this](const TCHAR* Name, const FVector& Where, float Degrees, float Distance, float LightAbove, TFunction<bool()> IsWrong)
 	{
-		const FVector Window = Plan(2.5, 0.0, 1.5);
-		Stared = IsLookingAt(Window, 14.f, 260.f) ? Stared + Delta : 0.f;
-		if (Stared < 1.2f || Tom)
+		Meanwhile([this, Name, Where, Degrees, Distance, LightAbove, IsWrong, Seen = 0.f](float Delta) mutable
 		{
-			return Beat >= EStoryBeat::Realtor;
-		}
-		Thought(LOCTEXT("1.03", "He screwed the storm windows shut every October. Every single one."));
-		return true;
-	});
+			if (Game->Facts.Signs.Contains(Name))
+			{
+				return true;
+			}
+			const bool bSees = IsWrong() && GetWorld()->GetFirstPlayerController()->GetViewTarget() == GetEllen() && IsLookingAt(Where, Degrees, Distance, 50.f)
+				&& (GetEllen()->IsFlashlightOn() || UHouseSubsystem::Get(this)->IsLitByLamp(Where + FVector(0.0, 0.0, LightAbove), GetEllen()));
+			Seen = bSees ? Seen + Delta : 0.f;
+			if (Seen < 0.8f)
+			{
+				return false;
+			}
+			UE_LOG(LogStory, Log, TEXT("She saw this: %s"), Name);
+			Game->Facts.Signs.Add(Name);
+			return true;
+		});
+	};
+	Sign(TEXT("Bowls"), Plan(3.58, 8.57, 0.84), 15.f, 190.f, /*over the tap*/ 32.f, [this] { return Item(TEXT("HerBowl"))->IsShown(); });
+	Sign(TEXT("Heating"), Plan(5.10, 4.75, 1.41), 11.f, 210.f, 6.f, [] { return true; });
+	Sign(TEXT("Closet"), Plan(11.1, 3.67, 1.2), 16.f, 480.f, 6.f, [this] { return Beat > EStoryBeat::Evening && !Door(TEXT("Door_Closet"))->IsOpen(); });
+	Sign(TEXT("Rug"), Plan(6.07, 7.95, 0.01), 20.f, 300.f, 6.f, [this] { return bRugTurned && Item(TEXT("HatchRug"))->IsShown(); });
+	Sign(TEXT("Tape"), Plan(1.50, 8.64, 1.02), 13.f, 270.f, 6.f, [this] { return Item(TEXT("TapeAgain"))->IsShown(); });
 }
 
 // The title screen
@@ -488,25 +628,15 @@ void AStoryDirector::PlayTitle()
 		Night->GetSuspense()->SetTape(0.30f);
 		Night->GetSuspense()->SetMood(EMood::Title);
 	});
-	// Wait long enough and somebody is in the window. Look again and he isn't.
-	Meanwhile([this, Next = 14.f, bThere = false](float Delta) mutable
+	// Wait long enough and the light in the window goes out. Then it's on again.
+	Meanwhile([this, Next = 14.f](float Delta) mutable
 	{
 		Next -= Delta;
 		if (Next <= 0.f)
 		{
-			bThere = !bThere;
-			Next = bThere ? 7.f : FMath::FRandRange(16.f, 30.f);
-			if (bThere)
-			{
-				FActorSpawnParameters Params;
-				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				Tom = GetWorld()->SpawnActor<AVisitorCharacter>(Plan(2.35, 0.95, 0.92), FRotator(0.f, 180.f, 0.f), Params);
-			}
-			else if (Tom)
-			{
-				Tom->Destroy();
-				Tom = nullptr;
-			}
+			const bool bOff = Find<ALampActor>(TEXT("LivingLamp"))->IsSwitchedOn();
+			SetLamp(TEXT("LivingLamp"), !bOff);
+			Next = bOff ? 4.5f : FMath::FRandRange(16.f, 30.f);
 		}
 		return false;
 	});
@@ -572,7 +702,7 @@ void AStoryDirector::PlayTutorial()
 	Aim(LOCTEXT("T.Lock", "Cross the hall into the bathroom. Close the door and press R to lock it"));
 	Until([this] { return Door(TEXT("Door_Bathroom"))->IsLocked(); });
 	Good();
-	Do([this] { GetEllen()->GetPhone()->Receive(FromCarol, LOCTEXT("T.Carol", "Hi hon!! Is the phone LOUD enough? I can never tell")); });
+	Do([this] { GetEllen()->GetPhone()->Receive(FromDanny, LOCTEXT("T.Danny", "Is your ringer on? I can never reach you")); });
 	Aim(LOCTEXT("T.Phone", "He hears your phone. Hold V to silence it"));
 	Until([this] { return GetEllen()->GetPhone()->IsSilenced(); });
 	Good();
@@ -589,56 +719,46 @@ void AStoryDirector::PlayTutorial()
 	Do([this] { Game->Begin(EChapterStart::Title); });
 }
 
-// Beat 0: the tape
+// What she does with her hands
 
-void AStoryDirector::PlayTape()
+void AStoryDirector::PickUp(AStoryItem* What, const FVector& Where, const FRotator& Turn)
 {
-	Do([this]
-	{
-		FreezeEllen(true);
-		LookThrough(TEXT("TapeCamera"));
-		GetHUD()->SetTapeOnly(true);
-		GetHUD()->SetBlack(1.f);
-		GetHUD()->FadeBlack(0.f, 1.8f);
-		GetHUD()->ShowStamp(LOCTEXT("S.Tape", "SAT OCT 15 2011\n10:12 AM"), 30.f);
-		Night->GetSuspense()->SetTape(1.f);
-		Find<AWeatherActor>(TEXT("Weather"))->SetMuted(true);
-		Sound2D(TEXT("Tape_Tear"), 0.5f);
-		TapeSound = UGameplayStatics::SpawnSound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Tape_Hiss.Tape_Hiss")), 0.6f);
-	});
-	Wait(2.2f);
-	Line(SaysRuiz, LOCTEXT("0.01", "Tape one. Saturday the fifteenth."));
-	Wait(0.8f);
-	Line(SaysRuiz, LOCTEXT("0.02", "Take your time. There's no wrong place to start."));
-	Wait(2.f);
-	Line(SaysRuiz, LOCTEXT("0.03", "Actually, start with the text message."));
-	Tear(LOCTEXT("S.Packing", "FRI OCT 14 2011\n6:40 PM"), [this] { EndTape(); PutEllen(2.75f, 3.4f, 90.f); });
+	Carried = What;
+	What->ClearUse();
+	What->SetCarried(GetEllen()->GetCamera(), Where, Turn);
+	GetEllen()->SetFlashlight(false);
+	GetEllen()->SetCarrying(true);
 }
 
-void AStoryDirector::EndTape()
+void AStoryDirector::PutDown(const FVector& Where, const FRotator& Turn)
 {
-	GetHUD()->SetTapeOnly(false);
-	Night->GetSuspense()->SetTape(0.12f);
-	Find<AWeatherActor>(TEXT("Weather"))->SetMuted(false);
-	if (TapeSound)
+	if (Carried)
 	{
-		TapeSound->FadeOut(0.4f, 0.f);
+		Carried->SetCarried(nullptr);
+		Carried->SetActorLocationAndRotation(Where, Turn);
+		Carried = nullptr;
 	}
-	LookThroughHer();
-	FreezeEllen(false);
+	GetEllen()->SetCarrying(false);
 }
 
-// Beat 1: packing
+void AStoryDirector::TapeUp(int32 Index)
+{
+	AStoryItem* Strip = Item(*FString::Printf(TEXT("Tape%d"), Index + 1));
+	Strip->SetShown(true);
+	Strip->AttachToActor(Item(*FString::Printf(TEXT("PackingBox%d"), Index + 1)), FAttachmentTransformRules(EAttachmentRule::SnapToTarget, false));
+}
 
 void AStoryDirector::StackBox(int32 Index)
 {
 	AStoryItem* Box = Item(*FString::Printf(TEXT("PackingBox%d"), Index + 1));
-	Box->SetActorLocationAndRotation(Plan(StackSpots[Index].X, StackSpots[Index].Y, StackSpots[Index].Z), FRotator(0.f, Index % 2 ? 90.f : -90.f, 0.f));
+	const FVector& Spot = StackSpots[BoxesStacked];
+	Box->SetActorLocationAndRotation(Plan(Spot.X, Spot.Y, Spot.Z), FRotator(0.f, BoxesStacked % 2 ? 90.f : -90.f, 0.f));
+	Box->Tags.AddUnique(TEXT("Stacked"));
 	Box->ClearUse();
 	++BoxesStacked;
 }
 
-void AStoryDirector::OfferBox()
+void AStoryDirector::OfferBoxes()
 {
 	for (int32 i = 0; i < BoxCount; ++i)
 	{
@@ -647,31 +767,33 @@ void AStoryDirector::OfferBox()
 		{
 			continue;
 		}
-		Box->SetUse(LOCTEXT("PickUp", "Pick up"), [this, Box]
+		if (!Box->ActorHasTag(TEXT("Taped")))
+		{
+			Box->SetUse(LOCTEXT("TapeIt", "Tape it shut"), [this, Box, i]
+			{
+				Box->Tags.Add(TEXT("Taped"));
+				TapeUp(i);
+				Sound(TEXT("Tape_Rip"), Box->GetActorLocation(), 0.8f);
+				OfferBoxes();
+			});
+			continue;
+		}
+		Box->SetUse(LOCTEXT("PickUp", "Pick up"), [this, Box, i]
 		{
 			if (Carried)
 			{
 				return;
 			}
-			Carried = Box;
-			Box->ClearUse();
-			Box->SetCarried(GetEllen()->GetCamera());
-			GetEllen()->SetFlashlight(false);
-			GetEllen()->SetCarrying(true);
+			PickUp(Box);
 			Sound(TEXT("Box_Lift"), GetEllen()->GetActorLocation(), 0.7f);
-			Item(TEXT("BoxPlace"))->SetUse(LOCTEXT("PutDown", "Put it down"), [this, Box]
+			Item(TEXT("BoxPlace"))->SetUse(LOCTEXT("PutDown", "Put it down"), [this, Box, i]
 			{
 				Item(TEXT("BoxPlace"))->ClearUse();
-				Box->SetCarried(nullptr);
-				Box->Tags.Add(TEXT("Stacked"));
-				const FVector Spot = StackSpots[BoxesStacked];
-				Box->SetActorLocationAndRotation(Plan(Spot.X, Spot.Y, Spot.Z), FRotator(0.f, BoxesStacked % 2 ? 90.f : -90.f, 0.f));
-				++BoxesStacked;
-				Carried = nullptr;
-				GetEllen()->SetCarrying(false);
+				PutDown(FVector::ZeroVector, FRotator::ZeroRotator);
+				StackBox(i);
 				Sound(TEXT("Box_Drop"), Box->GetActorLocation(), 0.8f);
 				AimAtBoxes();
-				OfferBox();
+				OfferBoxes();
 			});
 		});
 	}
@@ -680,506 +802,560 @@ void AStoryDirector::OfferBox()
 void AStoryDirector::AimAtBoxes()
 {
 	GetHUD()->SetObjective(BoxesStacked >= BoxCount ? FText::GetEmpty()
-		: FText::Format(LOCTEXT("O.Pack", "Finish packing: carry the boxes to the back door in the kitchen   {0}/{1}"), BoxesStacked, BoxCount));
+		: FText::Format(LOCTEXT("O.Pack", "Tape up the last boxes and stack them by the back door in the kitchen   {0}/{1}"), BoxesStacked, BoxCount));
 }
 
-void AStoryDirector::PlayPacking()
+void AStoryDirector::Chore(const FText& Goal, const TCHAR* ItemName, const FText& Prompt, TFunction<void()> Then)
 {
-	Reach(EStoryBeat::Packing);
+	const TSharedRef<bool> bDone = MakeShared<bool>(false);
+	Aim(Goal);
+	Do([this, ItemName, Prompt, Then, bDone]
+	{
+		Item(ItemName)->SetUse(Prompt, [this, ItemName, Then, bDone]
+		{
+			Item(ItemName)->ClearUse();
+			GetHUD()->SetObjective(FText::GetEmpty());
+			*bDone = true;
+			Then();
+		});
+	});
+	Until([bDone] { return *bDone; });
+}
+
+void AStoryDirector::LockUp()
+{
+	GetHerInside();
+	const TSharedRef<bool> bLocked = MakeShared<bool>(false);
+	Aim(LOCTEXT("O.Lock", "Lock the front door"));
+	Do([this, bLocked]
+	{
+		Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("LockIt", "Lock"), [this, bLocked]
+		{
+			if (GetEllen()->GetActorLocation().X < 20.0)
+			{
+				return;
+			}
+			*bLocked = true;
+			Door(TEXT("Door_Front"))->SetOpen(false);
+			Sound(TEXT("Lock"), Plan(5.4, 0.1, 1.0), 0.9f);
+			Sound(TEXT("Keys"), Plan(5.4, 0.1, 1.0), 0.6f);
+			Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("Locked", "Locked"), [this] { Sound(TEXT("Door_Rattle"), Plan(5.75, 0.1, 1.0), 0.4f); });
+		});
+	});
+	Until([bLocked] { return *bLocked; });
+	Chore(LOCTEXT("O.Hang", "Hang the key on the hook by the door"), TEXT("KeyHook"), LOCTEXT("HangUp", "Hang up the key"), [this]
+	{
+		Item(TEXT("KeyOnHook"))->SetShown(true);
+		Sound(TEXT("Keys"), Item(TEXT("KeyOnHook"))->GetActorLocation(), 0.8f);
+	});
+}
+
+// Beat 1: an ordinary evening
+
+void AStoryDirector::PlayEvening()
+{
+	Reach(EStoryBeat::Evening);
 	Do([this]
 	{
 		LookThroughHer();
+		PutEllen(2.75f, 3.4f, 150.f);
 		Night->GetSuspense()->SetTape(0.12f);
+		GetHUD()->SetBlack(1.f);
+		GetHUD()->FadeBlack(0.f, 2.f);
+		GetHUD()->ShowStamp(LOCTEXT("S.Evening", "FRI OCT 14 2011\n8:10 PM"), 8.f);
+		GetEllen()->GetPhone()->Call = LOCTEXT("OnPhone", "Danny");
+		AimAtBoxes();
+		OfferBoxes();
 	});
-	Think(LOCTEXT("1.01", "Three more boxes. Then it's just a house."));
-	Do([this] { AimAtBoxes(); OfferBox(); });
-	Until([this] { return BoxesStacked >= 1; });
-	Think(LOCTEXT("1.02", "Back door's fine for these. Nobody's using it."));
+	Wait(1.6f);
+	Line(SaysDanny, LOCTEXT("1.01", "You're not staying there tonight."));
+	Line(SaysEllen, LOCTEXT("1.02", "It's one night, Danny. The movers are here at nine."));
+	Line(SaysDanny, LOCTEXT("1.03", "There's a motel on Route 9. I'd pay for it."));
+	Line(SaysEllen, LOCTEXT("1.04", "I'm fine. I've got soup, and I've got three boxes left."));
+	Wait(1.2f);
+	Line(SaysDanny, LOCTEXT("1.05", "Is the heat on, at least?"));
+	Line(SaysEllen, LOCTEXT("1.06", "I turned it off this morning. I'll wear a sweater."));
+	Wait(2.5f);
+	Line(SaysDanny, LOCTEXT("1.07", "Does Dad's closet still open by itself?"));
+	Line(SaysEllen, LOCTEXT("1.08", "Every single time."));
 	Wait(3.f);
-	Text(FromCarol, LOCTEXT("1.10", "Hi hon!! How's the packing"), 3.4f);
-	Text(FromCarol, LOCTEXT("1.11", "Left my notes on the fridge w/ buyer names + times. DON'T throw out"), 3.4f);
-	Text(FromCarol, LOCTEXT("1.12", "Also is the water heater gas or electric"), 3.f);
-	Think(LOCTEXT("1.13", "This thing never shuts up."));
-	Until([this] { return GetEllen()->GetPhone()->IsSilenced(); }, 14.f);
-	Do([this]
-	{
-		if (!GetEllen()->GetPhone()->IsSilenced())
-		{
-			return;
-		}
-		Wait(1.f);
-		Think(LOCTEXT("1.14", "Better leave it on, actually. Movers might call."));
-		Do([this] { GetEllen()->GetPhone()->SetSilenced(false); });
-	});
+	Line(SaysDanny, LOCTEXT("1.09", "He hated that house at the end, you know. He said it kept him up."));
+	Line(SaysEllen, LOCTEXT("1.10", "It's an old house. It makes noise."));
+	Line(SaysDanny, LOCTEXT("1.11", "That's what I told him."));
+	Wait(2.f);
+	Line(SaysDanny, LOCTEXT("1.12", "Okay. Call me in the morning?"));
+	Line(SaysEllen, LOCTEXT("1.13", "I will. Night, Danny."));
+	Do([this] { GetEllen()->GetPhone()->Call = FText::GetEmpty(); Sound2D(TEXT("Menu_Pick"), 0.3f); });
 	Until([this] { return BoxesStacked >= BoxCount; });
-	Wait(1.5f);
-}
+	Wait(0.6f);
+	Think(LOCTEXT("1.20", "That's the last one. A whole house, and it fits in the kitchen."));
 
-// Beat 2: the text
-
-void AStoryDirector::PlayMessage()
-{
-	Reach(EStoryBeat::Message);
-	Do([this] { GetHUD()->ShowStamp(LOCTEXT("S.Message", "FRI OCT 14 2011\n7:25 PM")); });
+	Chore(LOCTEXT("O.Soup", "Put the soup on"), TEXT("Stove"), LOCTEXT("HeatSoup", "Heat up the soup"), [this]
+	{
+		const FVector Ring = Item(TEXT("Pot"))->GetActorLocation();
+		Item(TEXT("Pot"))->SetShown(true);
+		Sound(TEXT("Stove_On"), Ring, 0.9f);
+		Soup = Loop(TEXT("Soup"), Ring, 0.8f, 700.f);
+	});
+	Think(LOCTEXT("1.21", "Tomato. Dad's last can."));
+	Chore(LOCTEXT("O.Wash", "Start the washer, at the end of the hall"), TEXT("Washer"), LOCTEXT("StartWasher", "Start the washer"), [this]
+	{
+		Sound(TEXT("Switch"), Item(TEXT("Washer"))->GetActorLocation() + FVector(0, 0, 100), 0.8f);
+		Washing = Loop(TEXT("Washer"), Item(TEXT("Washer"))->GetActorLocation() + FVector(0, 0, 60), 0.9f, 1100.f);
+	});
+	const FVector InArms(52.f, 0.f, -66.f);
+	Chore(LOCTEXT("O.Trash", "Take the trash from the kitchen out to the porch"), TEXT("KitchenTrash"), LOCTEXT("PickUp", "Pick up"), [this, InArms]
+	{
+		PickUp(Item(TEXT("KitchenTrash")), InArms);
+		Sound(TEXT("Bag"), GetEllen()->GetActorLocation(), 0.8f);
+	});
+	Chore(LOCTEXT("O.Trash", "Take the trash from the kitchen out to the porch"), TEXT("TrashPlace"), LOCTEXT("PutDown", "Put it down"), [this]
+	{
+		PutDown(Plan(6.98, -1.02), FRotator(0.f, 40.f, 0.f));
+		Sound(TEXT("Bag"), Plan(6.98, -1.02, 0.2), 0.8f);
+	});
 	Wait(1.5f);
-	Text(FromStranger, LOCTEXT("2.01", "Hello, this is Tom Haskell. Carol gave me your number for the house on Larch Road"), 5.f);
-	Text(FromStranger, LOCTEXT("2.02", "I am sorry for the short notice. Could I come and see it tonight"), 3.f);
-	Ask(LOCTEXT("2.10", "Sure, tonight works. It's a bit of a mess."), LOCTEXT("2.20", "Sorry, tonight's not good. Tomorrow?"), [this](bool bYes) { Game->Facts.bAgreedTonight = bYes; });
+	Text(FromMovers, LOCTEXT("M.Movers", "Confirming Sat 10/15, 9:00 AM, 418 Larch Rd. Please have all boxes TAPED. Thank you!"), 2.5f);
+	Aim(LOCTEXT("O.Phone", "Hold V to silence the phone, or to turn the ringer back on"));
+	Until([this] { return GetEllen()->GetPhone()->IsSilenced(); }, 7.f);
+	Chore(LOCTEXT("O.Eat", "The soup is hot. Eat something"), TEXT("Pot"), LOCTEXT("Eat", "Eat"), [] {});
+	Later(LOCTEXT("S.Ate", "FRI OCT 14 2011\n8:50 PM"), [this]
+	{
+		if (Soup)
+		{
+			Soup->FadeOut(0.5f, 0.f);
+		}
+		Sound2D(TEXT("Bowl"), 0.6f);
+		Item(TEXT("Pot"))->SetShown(false);
+		PutEllen(4.15f, 6.55f, -16.f);
+	}, 2.8f);
+	Chore(LOCTEXT("O.Bowl", "Put your bowl in the sink"), TEXT("SinkPlace"), LOCTEXT("LeaveBowl", "Put the bowl in the sink"), [this]
+	{
+		// Next to the other one.
+		Item(TEXT("HerBowl"))->SetShown(true);
+		Sound(TEXT("Bowl_Sink"), Item(TEXT("HerBowl"))->GetActorLocation(), 0.9f);
+	});
+	Wait(2.f);
+
+	LockUp();
+	Think(LOCTEXT("1.26", "Key on the hook. Yes, Dad."));
+	Think(LOCTEXT("1.27", "If the power goes, I'll want the flashlight. It's in Dad's drawers."));
+	Chore(LOCTEXT("O.Drawers", "Get the flashlight from Dad's room"), TEXT("Drawers"), LOCTEXT("TakeLight", "Take the flashlight"), [this]
+	{
+		Sound(TEXT("Drawer_1"), Item(TEXT("Drawers"))->GetActorLocation() + FVector(0, 0, 90), 0.8f);
+		GetEllen()->SetHasFlashlight(true);
+	});
+	Wait(1.f);
+	Aim(LOCTEXT("O.TryLight", "Press F to see if it works"));
+	Until([this] { return GetEllen()->IsFlashlightOn(); });
+	Aim(FText::GetEmpty());
+	Think(LOCTEXT("1.29", "Still works."));
+	// An old house. It makes noise.
+	Until([this] { return !IsEllenIn(TEXT("utility")); });
+	Do([this] { Sound(TEXT("Knock_Below"), Plan(5.95, 7.9, -0.3), 0.4f, 1900.f); });
+	Wait(1.8f);
 	Do([this]
 	{
-		const bool bYes = Game->Facts.bAgreedTonight;
-		Reply(bYes ? LOCTEXT("2.10", "Sure, tonight works. It's a bit of a mess.") : LOCTEXT("2.20", "Sorry, tonight's not good. Tomorrow?"), 3.f);
-		Text(FromTom, bYes ? LOCTEXT("2.11", "That is no trouble. Thank you Ellen") : LOCTEXT("2.21", "I understand Ellen. I am already on your road though. I will only be a minute"), 4.5f);
+		bRugTurned = true;
+		Item(TEXT("HatchRug"))->AddActorWorldRotation(FRotator(0.f, 180.f, 0.f));
+		if (Washing)
+		{
+			Washing->FadeOut(0.6f, 0.f);
+		}
+		Sound(TEXT("Washer_Done"), Item(TEXT("Washer"))->GetActorLocation() + FVector(0, 0, 60), 1.f, 2600.f);
 	});
-	Think(LOCTEXT("2.30", "I don't think I told him my name. ...Carol must have."));
-	Wait(5.f);
-}
-
-// Beat 3: the door
-
-void AStoryDirector::MeetTom(float PlanX, float PlanY, float Yaw)
-{
-	Do([this, PlanX, PlanY, Yaw]
+	Wait(2.f);
+	Think(LOCTEXT("1.30", "Towels are still in the washer."));
+	Chore(LOCTEXT("O.Towels", "Get a towel from the washer"), TEXT("Washer"), LOCTEXT("TakeTowel", "Take a towel"), [this] { Sound(TEXT("Lie_Down"), GetEllen()->GetActorLocation(), 0.6f); });
+	Chore(LOCTEXT("O.Teeth", "Brush your teeth"), TEXT("Sink"), LOCTEXT("Brush", "Brush your teeth"), [this]
 	{
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Tom = GetWorld()->SpawnActor<AVisitorCharacter>(Plan(PlanX, PlanY, 0.92), FRotator(0.f, Yaw, 0.f), Params);
-		Tom->SetMasked(false);
-		// Polite people don't shove each other in a doorway.
-		Tom->GetCapsuleComponent()->IgnoreActorWhenMoving(GetEllen(), true);
-		GetEllen()->MoveIgnoreActorAdd(Tom);
-		Night->GetSuspense()->SetVisitor(Tom);
+		Sound(TEXT("Brush_Teeth"), Plan(8.4, 6.0, 1.0), 0.9f);
+		FreezeEllen(true);
 	});
+	Wait(4.6f);
+	Do([this] { FreezeEllen(false); });
+	Think(LOCTEXT("1.31", "Only door in this house that ever locked."));
+	Text(FromDanny, LOCTEXT("M.Danny", "Night El. Leave your phone on ok?"), 1.f);
+	Chore(LOCTEXT("O.Bed", "Go to bed, in the end bedroom"), TEXT("Mattress"), LOCTEXT("LieDown", "Lie down"), [this]
+	{
+		Sound(TEXT("Lie_Down"), Plan(10.9, 8.3, 0.3), 0.8f);
+		GetHUD()->FadeBlack(1.f, 3.4f);
+	});
+	Think(LOCTEXT("1.32", "One more night. Then it's just a house."));
+	Wait(2.5f);
 }
 
-void AStoryDirector::PlayDoor()
+// Beat 2: the window
+
+void AStoryDirector::PlayWindow()
 {
-	Reach(EStoryBeat::Door);
-	GetHerInside();
+	Reach(EStoryBeat::Window);
 	Do([this]
 	{
-		GetHUD()->ShowStamp(LOCTEXT("S.Door", "FRI OCT 14 2011\n7:50 PM"));
-		SetLamp(TEXT("PorchLight"), true);
-		Door(TEXT("Door_Front"))->SetOpen(false);
-		// Nobody can open it and find an empty porch before he knocks.
-		Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("Answer", "Answer the door"), [] {});
-	});
-	Wait(1.4f);
-	MeetTom(5.75f, -0.85f, 0.f);
-	const TSharedRef<int32> Answer = MakeShared<int32>(-1);
-	Do([this, Answer]
-	{
-		Meanwhile([this, Answer, Next = 0.f](float Delta) mutable
-		{
-			if (*Answer >= 0)
-			{
-				return true;
-			}
-			Next -= Delta;
-			if (Next <= 0.f)
-			{
-				Next = 13.f;
-				Sound(TEXT("Knock_Slow"), Plan(5.75, -0.1, 1.3), 1.f, 2600.f);
-			}
-			return false;
-		});
-		Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("Answer", "Answer the door"), [this, Answer]
-		{
-			GetHUD()->Ask(LOCTEXT("OpenIt", "Open the door"), LOCTEXT("ChainIt", "Keep the chain on"), [Answer](bool bOpen) { *Answer = bOpen ? 1 : 0; });
-		});
-	});
-	Wait(3.4f);
-	Aim(LOCTEXT("O.Answer", "Answer the front door"));
-	Think(LOCTEXT("NoLights", "I didn't see any headlights."));
-	Until([Answer] { return *Answer >= 0; });
-	Do([this, Answer]
-	{
-		Door(TEXT("Door_Front"))->SetStoryUse(FText::GetEmpty(), nullptr);
+		LookThroughHer();
+		GetHUD()->SetBlack(1.f);
 		GetHUD()->SetObjective(FText::GetEmpty());
-		Game->Facts.bLetHimIn = *Answer == 1;
-		Night->GetSuspense()->SetMood(EMood::Visit);
-		if (*Answer == 1)
+		MakeItNight();
+		PutEllen(10.05f, 7.72f, -105.f);
+		GetWorld()->GetFirstPlayerController()->SetControlRotation(FRotator(4.f, -104.f, 0.f));
+		GetEllen()->LieDown(Plan(11.60, 8.30, 0.50));
+		Door(TEXT("Door_Front"))->SetRefusal(true, LOCTEXT("2.23", "Locked. The key's on the hook."));
+		Item(TEXT("KeyOnHook"))->SetUse(LOCTEXT("TakeKey", "Take the key"), [this]
 		{
-			PlayDoorOpened();
-			PlayTour();
-			PlayGoodbye();
+			Item(TEXT("KeyOnHook"))->ClearUse();
+			Item(TEXT("KeyOnHook"))->SetShown(false);
+			Sound(TEXT("Keys"), GetEllen()->GetActorLocation(), 0.4f);
+			Door(TEXT("Door_Front"))->SetRefusal(false, FText::GetEmpty());
+		});
+	});
+	Wait(3.2f);
+	Do([this]
+	{
+		Sound(TEXT("Glass_Break"), Plan(3.6, 8.8, 1.2), 3.f, 6000.f);
+		Sound2D(TEXT("Glass_Break"), 0.22f);
+		BreakWindow();
+	});
+	Wait(1.2f);
+	Do([this]
+	{
+		GetHUD()->FadeBlack(0.f, 1.8f);
+		GetHUD()->ShowStamp(LOCTEXT("S.Window", "SAT OCT 15 2011\n2:47 AM"));
+		Night->BeginBurglary();
+	});
+	// Nobody tells her what to do.
+	Wait(9.f);
+	Ask(LOCTEXT("Call911", "Call 911"), LOCTEXT("TextDanny", "Text Danny"), [this](bool bCall) { Game->Facts.bCalled911 = bCall; });
+	const auto HowFar = [this] { return Night->GetVisitor() ? FVector::Dist2D(Night->GetVisitor()->GetActorLocation(), GetEllen()->GetActorLocation()) : 100000.0; };
+	Do([this, HowFar]
+	{
+		if (Game->Facts.bCalled911)
+		{
+			Do([this] { GetEllen()->GetPhone()->Call = LOCTEXT("Calling", "Calling 911"); Sound2D(TEXT("Phone_Dial"), 0.35f); });
+			Wait(2.2f);
+			Line(SaysDispatcher, LOCTEXT("2.10", "911. What's the address of your emergency?"));
+			Line(SaysEllen, LOCTEXT("2.11", "418 Larch Road. Somebody's in the house. He broke the kitchen window."));
+			Line(SaysDispatcher, LOCTEXT("2.12", "Okay. Stay right where you are, and don't hang up."));
+			Line(SaysDispatcher, LOCTEXT("2.13", "I have a deputy eleven minutes from you. Is there a door you can lock?"));
+			Do([this] { Night->HelpIsComing(135.f); });
+			Line(SaysEllen, LOCTEXT("2.14", "The bathroom. I'd have to go out in the hall."));
+			Line(SaysDispatcher, LOCTEXT("2.15", "Then only if it's quiet. Don't turn on any lights."));
+			Until([HowFar] { return HowFar() < 560.0; }, 30.f);
+			Do([this, HowFar]
+			{
+				if (HowFar() < 700.0)
+				{
+					Think(LOCTEXT("2.16", "He's coming this way."));
+				}
+				Do([this] { GetEllen()->GetPhone()->Call = FText::GetEmpty(); });
+			});
 		}
 		else
 		{
-			PlayDoorOnChain();
+			Reply(LOCTEXT("M.In", "Someones in the house. Call 911. Dont call me"), 5.f);
+			Text(FromDanny, LOCTEXT("M.What", "What??"), 3.f);
+			Text(FromDanny, LOCTEXT("M.Coming", "They're sending somebody. Hide and stay quiet"), 2.f);
+			Do([this] { Night->HelpIsComing(165.f); });
 		}
 	});
-}
-
-void AStoryDirector::PlayDoorOpened()
-{
-	Do([this] { Door(TEXT("Door_Front"))->SetOpen(true); Tom->Face(GetEllen()); });
-	Wait(1.2f);
-	Line(SaysTom, LOCTEXT("3.01", "Evening. You must be Ellen. Tom."));
-	Line(SaysEllen, LOCTEXT("3.02", "Hi. Did you walk up?"));
-	Line(SaysTom, LOCTEXT("3.03", "Left the car down at the gate. Your drive's about washed out."));
-	Do([this] { Tom->WalkTo(Plan(5.65, 1.05), TomWalk); });
-	Until([this] { return Tom->HasArrived(); }, 6.f);
-	Do([this] { Door(TEXT("Door_Front"))->SetOpen(false); Tom->Face(GetEllen()); });
-	Line(SaysTom, LOCTEXT("3.04", "I'll take my boots off. I don't want to track anything in."));
-	Do([this] { Tom->SetBoots(false); Item(TEXT("TomsBoots"))->SetShown(true); });
-}
-
-void AStoryDirector::PlayAlone()
-{
-	Ask(LOCTEXT("4.40", "Just me. Last night in the place."), LOCTEXT("4.50", "No, my brother's on his way."), [this](bool bAlone) { Game->Facts.bSaidAlone = bAlone; });
+	// The worst moment for a phone to ring.
+	Until([this] { return Night->GetHuntTime() > Night->HuntSeconds - 70.f; });
 	Do([this]
 	{
-		const bool bAlone = Game->Facts.bSaidAlone;
-		Line(SaysEllen, bAlone ? LOCTEXT("4.40", "Just me. Last night in the place.") : LOCTEXT("4.50", "No, my brother's on his way."));
-		Line(SaysTom, bAlone ? LOCTEXT("4.41", "Well. It's a good house to be quiet in.") : LOCTEXT("4.51", "That's good. I didn't know you had a brother."));
+		if (Night->GetPhase() == ENightPhase::Burglary)
+		{
+			GetEllen()->GetPhone()->Receive(Game->Facts.bCalled911 ? FromCounty : FromDanny, Game->Facts.bCalled911 ? LOCTEXT("M.Missed", "Missed call") : LOCTEXT("M.Ok", "El??"));
+		}
 	});
+	Until([this] { return Night->GetPhase() == ENightPhase::Visit; });
 }
 
-void AStoryDirector::PlayDoorOnChain()
+// Beat 3: the deputy
+
+void AStoryDirector::PlayDeputy()
 {
-	const TSharedRef<bool> bDone = MakeShared<bool>(false);
-	Do([this, bDone]
+	Do([this]
 	{
-		Sound(TEXT("Door_Chain"), Plan(6.1, 0.05, 1.2), 0.8f);
-		Item(TEXT("DoorChain"))->SetShown(true);
-		Door(TEXT("Door_Front"))->SetAjar(0.17f);
-		Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("OnChain", "It's on the chain"), [] {});
-		Tom->WalkTo(Plan(5.45, -0.62), 90.f);
-		Tom->Face(GetEllen());
-		Meanwhile([this, bDone, Stared = 0.f](float Delta) mutable
+		if (Night->GetPhase() == ENightPhase::Visit)
 		{
-			if (*bDone || !Tom)
+			return;
+		}
+		// Picked up from a saved game.
+		LookThroughHer();
+		PutEllen(9.3f, 5.35f, -90.f);
+		Door(TEXT("Door_Bathroom"))->SetLocked(true);
+		GetHUD()->SetBlack(1.f);
+		GetHUD()->FadeBlack(0.f, 1.5f);
+		Door(TEXT("Door_Front"))->SetRefusal(true, LOCTEXT("2.23", "Locked. The key's on the hook."));
+		Night->BeginVisit();
+	});
+	Reach(EStoryBeat::Deputy);
+	Do([this]
+	{
+		GetHUD()->ShowStamp(LOCTEXT("S.Deputy", "SAT OCT 15 2011\n3:02 AM"));
+		GetEllen()->GetPhone()->Call = FText::GetEmpty();
+		Item(TEXT("KeyOnHook"))->ClearUse();
+	});
+	Wait(5.5f);
+	Think(LOCTEXT("2.21", "It's so quiet."));
+	Until([this] { return Night->GetRescue()->IsVisiting(); });
+	const auto HowFar = [this] { return FVector::Dist2D(GetRuiz()->GetActorLocation(), GetEllen()->GetActorLocation()); };
+	const auto GoTo = [this, HowFar](double X, double Y, const FVector& Look, float WaitForHer = 9.f)
+	{
+		Do([this, X, Y] { GetRuiz()->Face(nullptr); GetRuiz()->WalkTo(Plan(X, Y), RuizWalk); });
+		Wait(0.3f);
+		Until([this] { return GetRuiz()->HasArrived(); }, 14.f);
+		Do([this, Look] { GetRuiz()->Face(Look); });
+		Until([HowFar] { return HowFar() < 520.0; }, WaitForHer);
+		Wait(0.5f);
+	};
+	Do([this]
+	{
+		// Nobody shoves anybody in a doorway.
+		GetRuiz()->GetCapsuleComponent()->IgnoreActorWhenMoving(GetEllen(), true);
+		GetEllen()->MoveIgnoreActorAdd(GetRuiz());
+		GetRuiz()->WalkTo(Plan(5.75, -0.85), RuizWalk);
+	});
+	Wait(1.5f);
+	Line(SaysRuiz, LOCTEXT("3.01", "Sheriff's department! Ms. Pruitt? You can come out now!"));
+	Until([this] { return GetRuiz()->HasArrived(); }, 14.f);
+	const TSharedRef<bool> bIn = MakeShared<bool>(false);
+	Aim(LOCTEXT("O.LetIn", "Let the deputy in"));
+	Do([this, bIn]
+	{
+		GetRuiz()->Face(GetEllen());
+		Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("LetIn", "Unlock the door"), [this, bIn]
+		{
+			*bIn = true;
+			Sound(TEXT("Keys"), Plan(5.4, 0.1, 1.0), 0.6f);
+			Sound(TEXT("Lock"), Plan(5.4, 0.1, 1.0), 0.9f);
+			Door(TEXT("Door_Front"))->SetStoryUse(FText::GetEmpty(), nullptr);
+			Door(TEXT("Door_Front"))->SetOpen(true);
+		});
+		Meanwhile([this, bIn, Next = 0.4f](float Delta) mutable
+		{
+			Next -= Delta;
+			if (Next <= 0.f && !*bIn && !Door(TEXT("Door_Front"))->IsOpen())
 			{
-				return true;
+				Next = 14.f;
+				Sound(TEXT("Knock_Slow"), Plan(5.75, -0.1, 1.3), 1.f, 2600.f);
 			}
-			Stared = IsLookingAt(Tom->GetEyes(), 13.f, 300.f) ? Stared + Delta : Stared;
-			return false;
+			return *bIn;
 		});
 	});
-	Wait(1.f);
-	Line(SaysTom, LOCTEXT("3.10", "Evening. Ellen? It's Tom."));
-	Line(SaysEllen, LOCTEXT("3.11", "Hi. I'm sorry, it's just late, and I'm not really set up for this."));
-	Line(SaysTom, LOCTEXT("3.12", "No, no. You're right to be careful."));
-	Line(SaysTom, LOCTEXT("3.13", "Could I ask one thing? House this age, it'd have a crawlspace."));
-	Line(SaysEllen, LOCTEXT("3.14", "I think so, yeah. I've never been down there."));
-	Line(SaysTom, LOCTEXT("3.15", "No. Cold, I'd think."));
-	Do([this] { if (IsLookingAt(Tom->GetEyes(), 25.f, 400.f)) { Clue(TEXT("Dry"), LOCTEXT("3.18", "He's not even wet.")); Wait(2.6f); } });
-	Line(SaysTom, LOCTEXT("3.16", "You all right out here on your own?"));
-	PlayAlone();
-	Line(SaysTom, LOCTEXT("3.17", "I'll let you get on. Goodnight, Ellen."));
-	Do([this, bDone]
+	// Or she is out in the yard already.
+	Until([this, bIn, HowFar] { return *bIn || (HowFar() < 270.0 && (Door(TEXT("Door_Front"))->IsOpen() || GetEllen()->GetActorLocation().X < 0.0)); });
+	Do([this, bIn]
 	{
-		*bDone = true;
-		Door(TEXT("Door_Front"))->SetOpen(false);
-		Item(TEXT("DoorChain"))->SetShown(false);
-		Tom->Face(nullptr);
-		Tom->WalkTo(Plan(4.3, -1.5), TomWalk);
-	});
-	Wait(3.f);
-	Do([this]
-	{
-		Tom->Destroy();
-		Tom = nullptr;
-		Night->GetSuspense()->SetMood(EMood::Quiet);
+		*bIn = true;
+		GetHUD()->SetObjective(FText::GetEmpty());
+		Item(TEXT("KeyOnHook"))->SetShown(false);
 		Door(TEXT("Door_Front"))->SetStoryUse(FText::GetEmpty(), nullptr);
+		Door(TEXT("Door_Front"))->SetRefusal(false, FText::GetEmpty());
+		Door(TEXT("Door_Front"))->SetOpen(true);
+		GetRuiz()->Face(GetEllen());
 	});
-	Think(LOCTEXT("5.10", "That was rude. Was that rude?"));
-	Wait(4.f);
-	Do([this] { Sound(TEXT("Knock_Below"), Plan(3.4, 6.4, -0.3), 1.f, 2600.f); });
-	Wait(4.5f);
-	Think(LOCTEXT("5.11", "Pipes."));
-}
+	Wait(0.9f);
+	Line(SaysRuiz, LOCTEXT("3.02", "Ellen Pruitt? I'm Deputy Ruiz. Are you hurt?"));
+	Line(SaysEllen, LOCTEXT("3.03", "No. No, I'm okay."));
+	Line(SaysRuiz, LOCTEXT("3.04", "Is he still in there?"));
+	Line(SaysEllen, LOCTEXT("3.05", "I don't know. I never heard him leave."));
+	Line(SaysRuiz, LOCTEXT("3.06", "All right. Stay behind me, and don't touch anything."));
 
-// Beat 4: the tour
-
-void AStoryDirector::PlayTour()
-{
-	Reach(EStoryBeat::Tour);
-	const auto GoWith = [this](const FText& Goal, TFunction<bool()> Arrived)
-	{
-		Aim(Goal);
-		Do([this] { Tom->Follow(GetEllen(), 175.f, 205.f); });
-		Until(Arrived);
-		Do([this] { GetHUD()->SetObjective(FText::GetEmpty()); });
-	};
-	const auto StandAt = [this](double X, double Y, const FVector& Look)
-	{
-		Do([this, X, Y] { Tom->Face(nullptr); Tom->WalkTo(Plan(X, Y), TomWalk); });
-		Until([this] { return Tom->HasArrived(); }, 7.f);
-		Do([this, Look] { Tom->Face(Look); });
-		Wait(0.8f);
-	};
-	Do([this]
-	{
-		if (Game->GetBeat() == EStoryBeat::Tour && !Item(TEXT("TomsBoots"))->IsShown())
-		{
-			// Picked up from a saved game.
-			PutEllen(5.75f, 3.0f, 180.f);
-			Tom->SetBoots(false);
-			Tom->Face(GetEllen());
-			Item(TEXT("TomsBoots"))->SetShown(true);
-			Night->GetSuspense()->SetMood(EMood::Visit);
-		}
-		// His coat, if she ever really looks at it.
-		Meanwhile([this, Stared = 0.f](float Delta) mutable
-		{
-			if (!Tom || Night->GetPhase() != ENightPhase::Evening)
-			{
-				return true;
-			}
-			Stared = IsLookingAt(Tom->GetActorLocation() + FVector(0, 0, 25), 11.f, 330.f) && GetHUD()->GetThought().IsEmpty() ? Stared + Delta : 0.f;
-			if (Stared < 1.3f)
-			{
-				return false;
-			}
-			Clue(TEXT("Dry"), LOCTEXT("4.01", "It's pouring. His coat's dry."));
-			return true;
-		});
-	});
-
-	GoWith(LOCTEXT("O.Living", "Show him the living room"), [this] { return IsEllenIn(TEXT("living")); });
-	StandAt(3.95, 3.35, Plan(3.05, 3.95));
-	Line(SaysTom, LOCTEXT("4.10", "Your dad had his chair here. Facing that way."));
-	Line(SaysEllen, LOCTEXT("4.11", "...Yeah. How did you know?"));
-	Line(SaysTom, LOCTEXT("4.12", "Marks on the floor."));
-
-	GoWith(LOCTEXT("O.Kitchen", "Show him the kitchen"), [this] { return IsEllenIn(TEXT("kitchen")); });
-	StandAt(4.2, 5.75, Plan(1.6, 8.6));
-	Line(SaysTom, LOCTEXT("4.15", "These all going tomorrow?"));
-	Line(SaysEllen, LOCTEXT("4.16", "Movers come at nine."));
-	Line(SaysTom, LOCTEXT("4.17", "Nine. That's early."));
-
-	GoWith(LOCTEXT("O.Dad", "Show him the big bedroom, across the hall"), [this] { return IsEllenIn(TEXT("hall")) && EllenTo(5.75f, 2.8f) < 330.f; });
+	// He goes first, through every room.
+	Aim(LOCTEXT("O.Stay", "Stay with Deputy Ruiz"));
+	GoTo(5.75, 1.75, Plan(5.75, 6.0, 1.5));
 	Do([this]
 	{
 		if (Find<ALampActor>(TEXT("HallLight"))->IsSwitchedOn())
 		{
 			return;
 		}
-		Do([this] { Tom->Face(nullptr); Tom->WalkTo(Plan(6.95, 2.25), TomWalk); });
-		Until([this] { return Tom->HasArrived(); }, 8.f);
-		Do([this]
+		Do([this] { GetRuiz()->Face(GetEllen()); });
+		Line(SaysRuiz, LOCTEXT("3.07", "Where's the light switch for this hall?"));
+		Line(SaysEllen, LOCTEXT("3.08", "Behind the bedroom door. Don't ask."));
+	});
+	GoTo(6.98, 2.25, Plan(6.55, 1.92, 1.15), 0.f);
+	Do([this]
+	{
+		if (!Find<ALampActor>(TEXT("HallLight"))->IsSwitchedOn())
 		{
 			Sound(TEXT("Switch"), Plan(6.57, 1.92, 1.15), 0.8f);
 			SetLamp(TEXT("HallLight"), true);
-			Tom->Face(GetEllen());
-		});
-		Line(SaysTom, LOCTEXT("4.20", "Funny place for a switch."));
-		Do([this]
-		{
-			if (EllenTo(6.5f, 2.3f) < 420.f)
-			{
-				Clue(TEXT("Switch"), LOCTEXT("4.21", "It took me years to stop feeling around for that."));
-				Wait(3.f);
-			}
-		});
+		}
 	});
-	GoWith(LOCTEXT("O.Dad", "Show him the big bedroom, across the hall"), [this] { return IsEllenIn(TEXT("dad")); });
-	StandAt(10.05, 2.95, Plan(11.1, 3.6));
-	Do([this] { Door(TEXT("Door_Closet"))->SetOpen(false); });
+	GoTo(10.55, 2.85, Plan(11.15, 3.75, 1.3));
+	Do([this] { Door(TEXT("Door_Closet"))->SetOpen(true); });
+	Wait(1.3f);
+	Line(SaysRuiz, LOCTEXT("3.11", "Closet's clear."));
+	GoTo(4.25, 7.25, Plan(3.6, 9.0, 1.4));
+	Do([this]
+	{
+		if (!Find<ALampActor>(TEXT("KitchenLight"))->IsSwitchedOn())
+		{
+			Sound(TEXT("Switch"), Plan(4.93, 7.40, 1.15), 0.8f);
+			SetLamp(TEXT("KitchenLight"), true);
+		}
+	});
+	Wait(0.6f);
+	Line(SaysRuiz, LOCTEXT("3.10", "There's your window."));
+	Wait(0.6f);
+	GoTo(7.35, 5.4, Plan(10.5, 5.4, 1.2), 4.f);
+	Wait(0.6f);
+	GoTo(7.45, 7.1, Plan(10.6, 8.2, 0.9), 4.f);
+	Wait(0.6f);
+	// He stands right on it.
+	GoTo(5.95, 7.86, Plan(5.39, 8.63, 0.9));
+	Do([this] { Sound(TEXT("Hollow"), Plan(6.0, 7.9), 1.1f, 1500.f); });
 	Wait(1.2f);
-	Line(SaysTom, LOCTEXT("4.30", "You have to lift it."));
-	Line(SaysEllen, LOCTEXT("4.31", "It's never done that for me."));
-	Line(SaysTom, LOCTEXT("4.32", "They're all like that, these old doors."));
-	Do([this] { Tom->Face(GetEllen()); });
-	Line(SaysTom, LOCTEXT("4.33", "You staying out here by yourself tonight?"));
-	PlayAlone();
-
-	GoWith(LOCTEXT("O.Laundry", "Show him the laundry, at the end of the hall"), [this] { return EllenTo(5.75f, 7.3f) < 150.f; });
-	StandAt(5.75, 5.75, Plan(5.9, 8.2));
-	Line(SaysEllen, LOCTEXT("4.60", "And that's laundry. There's a crawlspace under the rug, but you don't want to go down there."));
-	Line(SaysTom, LOCTEXT("4.61", "No. Cold, I'd think."));
-}
-
-// Beat 5: goodbye
-
-void AStoryDirector::PlayGoodbye()
-{
-	Do([this] { Tom->Face(nullptr); Tom->WalkTo(Plan(5.7, 1.25), TomWalk); });
-	Until([this] { return Tom->HasArrived(); }, 9.f);
-	Do([this] { Tom->Face(GetEllen()); });
-	Line(SaysTom, LOCTEXT("5.01", "You've been very kind. Would you have one of those flyers? For my wife."));
-	Line(SaysEllen, LOCTEXT("5.02", "Sure, they're in the kitchen. One second."));
-	const TSharedRef<bool> bTaken = MakeShared<bool>(false);
-	Aim(LOCTEXT("O.Flyer", "Get a flyer from the kitchen counter"));
-	Do([this, bTaken]
+	Line(SaysRuiz, LOCTEXT("3.12", "Just the washer."));
+	GoTo(5.75, 4.55, Plan(5.75, 0.0, 1.6), 0.f);
+	Do([this] { GetRuiz()->Face(GetEllen()); });
+	Until([HowFar] { return HowFar() < 380.0; }, 30.f);
+	Aim(FText::GetEmpty());
+	Line(SaysRuiz, LOCTEXT("3.20", "Kitchen window's broken, and there's nobody here. Looks like he saw himself out."));
+	Line(SaysEllen, LOCTEXT("3.21", "Did he take anything?"));
+	Line(SaysRuiz, LOCTEXT("3.22", "You'd know better than me. Boxes, mostly. They hear a place is empty, and they come for the copper."));
+	Line(SaysRuiz, LOCTEXT("3.25", "I can run you to the motel. Or I come by again in an hour."));
+	Ask(LOCTEXT("3.30", "I'll go to the motel."), LOCTEXT("3.40", "I'll be okay here."), [this](bool bMotel) { Game->Facts.bWantedMotel = bMotel; });
+	Do([this, HowFar]
 	{
-		Item(TEXT("Flyers"))->SetUse(LOCTEXT("TakeFlyer", "Take a flyer"), [this, bTaken]
+		if (Game->Facts.bWantedMotel)
 		{
-			*bTaken = true;
-			Sound(TEXT("Paper"), GetEllen()->GetActorLocation(), 0.8f);
-			Item(TEXT("Flyers"))->ClearUse();
-		});
-	});
-	Until([this, bTaken] { return *bTaken && !IsLookingAt(Tom->GetEyes(), 45.f, 2000.f); });
-	Do([this]
-	{
-		GetHUD()->SetObjective(FText::GetEmpty());
-		Tom->Destroy();
-		Tom = nullptr;
-		Night->GetSuspense()->SetMood(EMood::Quiet);
-		Item(TEXT("TomsBoots"))->SetShown(false);
-	});
-	Wait(0.9f);
-	// He stepped over that board every time. This is him going the other way.
-	Do([this] { Sound(TEXT("Floor_Creak_1"), Plan(5.75, 5.2), 1.f, 2400.f); });
-	Wait(1.7f);
-	Do([this] { Door(TEXT("Door_Front"))->SetOpen(true); });
-	Wait(2.f);
-	Do([this] { Door(TEXT("Door_Front"))->SetOpen(false); });
-	Wait(1.6f);
-	Line(SaysEllen, LOCTEXT("5.03", "Tom? I've got your..."));
-	Until([this] { return IsEllenIn(TEXT("hall")); }, 14.f);
-	Wait(0.8f);
-	Think(LOCTEXT("5.04", "Okay. Goodnight, then."));
-}
-
-void AStoryDirector::PlayLockUp()
-{
-	Reach(EStoryBeat::LockUp);
-	const TSharedRef<int32> Stage = MakeShared<int32>(0);
-	GetHerInside();
-	Aim(LOCTEXT("O.Lock", "Lock the front door"));
-	Do([this, Stage]
-	{
-		Door(TEXT("Door_Front"))->SetOpen(false);
-		Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("LockIt", "Lock"), [this, Stage]
-		{
-			*Stage = 1;
-			Sound(TEXT("Lock"), Plan(5.4, 0.1, 1.0), 0.9f);
-			Sound(TEXT("Keys"), Plan(5.4, 0.1, 1.0), 0.6f);
-			Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("Locked", "Locked"), [this] { Sound(TEXT("Door_Rattle"), Plan(5.75, 0.1, 1.0), 0.4f); });
-		});
-	});
-	Until([Stage] { return *Stage >= 1; });
-	Aim(LOCTEXT("O.Hang", "Hang the key on the hook by the door"));
-	Do([this, Stage]
-	{
-		Item(TEXT("KeyHook"))->SetUse(LOCTEXT("HangUp", "Hang up the key"), [this, Stage]
-		{
-			*Stage = 2;
-			Item(TEXT("KeyHook"))->ClearUse();
-			Item(TEXT("KeyOnHook"))->SetShown(true);
-			Sound(TEXT("Keys"), Item(TEXT("KeyOnHook"))->GetActorLocation(), 0.8f);
-		});
-	});
-	Until([Stage] { return *Stage >= 2; });
-	Think(LOCTEXT("5.20", "Key on the hook. Yes, Dad."));
-	Aim(LOCTEXT("O.Rest", "Lie down for a while, in the end bedroom"));
-	Do([this, Stage]
-	{
-		Item(TEXT("Mattress"))->SetUse(LOCTEXT("LieDown", "Lie down"), [this, Stage] { *Stage = 3; Item(TEXT("Mattress"))->ClearUse(); });
-		Meanwhile([this, Stage, Stared = 0.f](float Delta) mutable
-		{
-			Stared = IsLookingAt(Plan(2.5, 0.0, 1.5), 16.f, 280.f) || IsLookingAt(Plan(9.25, 0.0, 1.5), 16.f, 280.f) ? Stared + Delta : 0.f;
-			if (Stared > 1.f)
-			{
-				Thought(LOCTEXT("5.21", "Can't see a car. Can't see the gate, either."));
-				return true;
-			}
-			return *Stage >= 3;
-		});
-	});
-	Until([Stage] { return *Stage >= 3; });
-	Think(LOCTEXT("5.22", "Ten minutes. Then the bathroom boxes."));
-	Tear(LOCTEXT("S.Realtor", "FRI OCT 14 2011\n9:20 PM"), [] {});
-}
-
-// Beat 6: the realtor
-
-void AStoryDirector::PlayRealtor()
-{
-	Do([this]
-	{
-		// By now the house is dark, except for the lamp in the living room and the one she fell asleep beside.
-		SetLamp(TEXT("EllenLamp"), true);
-		HallGlow->GetLightComponent()->SetIntensity(0.35f);
-		for (const TCHAR* Name : {TEXT("DadsLamp"), TEXT("HallLight"), TEXT("KitchenLight"), TEXT("BathroomLight")})
-		{
-			SetLamp(Name, false);
-		}
-		for (const TCHAR* Name : {TEXT("Door_Ellen"), TEXT("Door_Bathroom"), TEXT("Door_Dad"), TEXT("Door_Utility")})
-		{
-			Door(Name)->SetOpen(false);
-		}
-		Item(TEXT("KeyOnHook"))->SetShown(true);
-		Door(TEXT("Door_Front"))->SetStoryUse(FText::GetEmpty(), nullptr);
-		Door(TEXT("Door_Front"))->SetRefusal(true, LOCTEXT("StillLocked", "It's locked. I locked it."));
-		LookThroughHer();
-		PutEllen(10.1f, 7.75f, -65.f);
-		GetEllen()->SetFlashlight(false);
-		GetEllen()->GetPhone()->SetSilenced(false);
-		if (Game->GetBeat() == EStoryBeat::Realtor && Beat == EStoryBeat::Realtor)
-		{
-			GetHUD()->SetBlack(1.f);
-			GetHUD()->FadeBlack(0.f, 1.5f);
-			GetHUD()->ShowStamp(LOCTEXT("S.Realtor", "FRI OCT 14 2011\n9:20 PM"));
-		}
-	});
-	Reach(EStoryBeat::Realtor);
-	Wait(2.5f);
-	Text(FromCarol, LOCTEXT("6.01", "Sorry so late hon!! Totally forgot to say. Tom Haskell cancelled this afternoon"), 5.f);
-	Text(FromCarol, LOCTEXT("6.02", "Wants to try again Thursday if you leave me the key"), 4.f);
-	Reply(LOCTEXT("6.03", "He came tonight"), 2.6f);
-	Text(FromCarol, LOCTEXT("6.04", "Who did"), 2.f);
-	Reply(LOCTEXT("6.05", "Tom"), 3.2f);
-	Text(FromCarol, LOCTEXT("6.06", "Ellen I was on the phone with Tom at 8. He's in Columbus"), 4.f);
-	Ask(LOCTEXT("Call911", "Call 911"), LOCTEXT("AskCarol", "Ask Carol for help"), [this](bool bCall) { Game->Facts.bCalledPolice = bCall; });
-	Do([this]
-	{
-		const bool bIn = Game->Facts.bLetHimIn;
-		if (Game->Facts.bCalledPolice)
-		{
-			Do([this] { GetEllen()->GetPhone()->Call = LOCTEXT("Calling", "Calling 911"); Sound2D(TEXT("Phone_Dial"), 0.5f); });
-			Wait(2.4f);
-			Line(SaysDispatcher, LOCTEXT("6.10", "911, what's the address of your emergency?"));
-			Line(SaysEllen, LOCTEXT("6.11", "418 Larch Road. A man was here. He said he was somebody else."));
-			Line(SaysDispatcher, LOCTEXT("6.12", "Is he in the house now, ma'am?"));
-			Line(SaysEllen, bIn ? LOCTEXT("6.13", "No. No, he left. I heard him leave.") : LOCTEXT("6.13b", "He left. I heard him on the porch."));
-			Line(SaysDispatcher, LOCTEXT("6.14", "Did you see him leave?"));
-			Wait(4.f);
-			Line(SaysDispatcher, LOCTEXT("6.15", "Ma'am? Is there a room there with a lock on it?"));
-			Line(SaysEllen, LOCTEXT("6.16", "The bathroom."));
-			Line(SaysDispatcher, LOCTEXT("6.17", "I have a deputy at the Route 9 crossing. Go in there, lock it, and keep your ph..."));
-			Do([this] { GetEllen()->GetPhone()->Call = FText::GetEmpty(); });
+			Line(SaysEllen, LOCTEXT("3.30", "I'll go to the motel."));
+			Line(SaysRuiz, LOCTEXT("3.31", "Good. Get your things. I'll wait right here."));
+			Chore(LOCTEXT("O.Bag", "Get your suitcase from the end bedroom"), TEXT("Suitcases"), LOCTEXT("TakeBag", "Take your things"), [this] { Sound(TEXT("Bag"), GetEllen()->GetActorLocation(), 0.8f); });
+			Aim(LOCTEXT("O.Back", "Go back to Deputy Ruiz"));
+			Until([HowFar] { return HowFar() < 420.0; });
+			Aim(FText::GetEmpty());
+			Do([this] { Sound(TEXT("Police_Radio"), GetRuiz()->GetActorLocation(), 0.5f, 900.f); });
+			Wait(0.8f);
+			Line(LOCTEXT("Radio", "RADIO"), LOCTEXT("3.32", "Unit four, tree down across Route 9, with a car under it. You're the closest."));
+			Line(SaysRuiz, LOCTEXT("3.33", "I have to take that. Ten minutes, Ms. Pruitt. Lock the door behind me, and I'll come straight back for you."));
 		}
 		else
 		{
-			Reply(LOCTEXT("6.20", "Someone was here. He said he was Tom"), 3.f);
-			Text(FromCarol, LOCTEXT("6.21", "Is he gone"), 2.f);
-			Reply(bIn ? LOCTEXT("6.22", "Yes. I heard the door") : LOCTEXT("6.22b", "Yes. I heard him on the porch"), 2.6f);
-			Text(FromCarol, LOCTEXT("6.23", "Did you SEE him go"), 5.f);
-			Text(FromCarol, LOCTEXT("6.24", "Ellen lock yourself in the bathroom. I'm calling the sheriff right now"), 4.5f);
+			Line(SaysEllen, LOCTEXT("3.40", "I'll be okay here."));
+			Line(SaysRuiz, LOCTEXT("3.41", "All right. Lock the door behind me. I'll be back in an hour."));
 		}
 	});
-	Do([this] { GetEllen()->GetPhone()->Receive(FromTom, LOCTEXT("6.30", "It's not that cold down here")); });
-	Wait(2.6f);
+	Do([this]
+	{
+		Door(TEXT("Door_Front"))->SetOpen(true);
+		Night->GetRescue()->SendAway();
+	});
+	Until([this] { return Night->GetRescue()->IsHeOutOfTheHouse(); }, 25.f);
+	LockUp();
+	Aim(FText::GetEmpty());
+	Until([this] { return Night->GetRescue()->IsGone(); }, 25.f);
+	Wait(1.5f);
+	Think(LOCTEXT("3.50", "It's over. There's nobody here."));
+	Wait(2.5f);
 }
 
-// Beat 7: the hunt
+// Beat 4: the glass
+
+void AStoryDirector::PlayGlass()
+{
+	Do([this]
+	{
+		Door(TEXT("Door_Front"))->SetStoryUse(LOCTEXT("Locked", "Locked"), [this] { Sound(TEXT("Door_Rattle"), Plan(5.75, 0.1, 1.0), 0.4f); });
+		if (Beat == EStoryBeat::Glass)
+		{
+			// Picked up from a saved game.
+			LookThroughHer();
+			PutEllen(5.75f, 1.7f, 0.f);
+			GetHUD()->SetBlack(1.f);
+			GetHUD()->FadeBlack(0.f, 1.5f);
+		}
+		GetHUD()->ShowStamp(LOCTEXT("S.Glass", "SAT OCT 15 2011\n3:25 AM"));
+	});
+	Reach(EStoryBeat::Glass);
+	Wait(1.2f);
+	Think(LOCTEXT("4.01", "Well, I'm not going back to sleep. I can sweep up the glass."));
+	const FText Goal = LOCTEXT("O.Sweep", "Sweep up the glass in the kitchen");
+	Chore(Goal, TEXT("Broom"), LOCTEXT("TakeBroom", "Take the broom"), [this]
+	{
+		PickUp(Item(TEXT("Broom")), FVector(60.f, 25.f, -106.f), FRotator(0.f, 90.f, 7.f));
+		Sound(TEXT("Broom"), GetEllen()->GetActorLocation(), 0.4f);
+	});
+	Aim(Goal);
+	Until([this] { return IsLookingAt(Plan(3.6, 7.9), 34.f, 420.f); }, 6.f);
+	Wait(1.4f);
+	Think(LOCTEXT("4.02", "Where's the glass?"));
+	const TSharedRef<bool> bOut = MakeShared<bool>(false);
+	Do([this, bOut]
+	{
+		Item(TEXT("WindowPlace"))->SetUse(LOCTEXT("LeanOut", "Lean out of the window"), [this, bOut] { *bOut = true; Item(TEXT("WindowPlace"))->ClearUse(); });
+		Meanwhile([this, bOut, Seconds = 0.f](float Delta) mutable
+		{
+			Seconds += Delta;
+			if (Seconds > 9.f && !*bOut)
+			{
+				GetHUD()->SetObjective(LOCTEXT("O.LookOut", "Look out of the broken window"));
+				return true;
+			}
+			return *bOut;
+		});
+	});
+	Until([bOut] { return *bOut; });
+	Do([this]
+	{
+		PutDown(Plan(4.42, 8.18), FRotator(0.f, 90.f, 0.f));
+		GetHUD()->SetTapeOnly(true);
+		FreezeEllen(true);
+		const ACameraActor* From = Find<ACameraActor>(TEXT("GlassCamera"));
+		Beam = GetWorld()->SpawnActor<ASpotLight>(From->GetActorLocation() + FVector(4.0, 16.0, -8.0), FRotator::ZeroRotator);
+		USpotLightComponent* Light = CastChecked<USpotLightComponent>(Beam->GetLightComponent());
+		Light->SetMobility(EComponentMobility::Movable);
+		// A new one points at the floor, and adds that to whatever it is given.
+		Beam->SetActorRotation(From->GetActorRotation());
+		Light->SetIntensityUnits(ELightUnits::Candelas);
+		Light->SetIntensity(26.f);
+		Light->SetInnerConeAngle(22.f);
+		Light->SetOuterConeAngle(30.f);
+		Light->SetAttenuationRadius(900.f);
+		Light->SetLightColor(FLinearColor(1.f, 0.93f, 0.8f));
+		LookThrough(TEXT("GlassCamera"), 1.1f);
+	});
+	Wait(2.2f);
+	Think(LOCTEXT("4.03", "The glass is outside."));
+	Wait(1.6f);
+	Think(LOCTEXT("4.04", "...All the glass is on the outside."));
+	Wait(1.f);
+	Do([this]
+	{
+		LookThroughHer(0.8f);
+		GetWorld()->GetFirstPlayerController()->SetControlRotation(FRotator(-4.f, 0.f, 0.f));
+		Beam->Destroy();
+		Beam = nullptr;
+		GetHUD()->SetTapeOnly(false);
+		GetHUD()->SetObjective(FText::GetEmpty());
+		FreezeEllen(false);
+	});
+	Wait(0.7f);
+}
+
+// Beat 5: the hunt
 
 void AStoryDirector::PlayHunt()
 {
 	Do([this]
 	{
-		if (Game->GetBeat() == EStoryBeat::Hunt && Beat == EStoryBeat::Hunt)
+		if (Beat == EStoryBeat::Hunt)
 		{
 			LookThroughHer();
-			PutEllen(10.1f, 7.75f, -65.f);
+			PutEllen(3.6f, 7.85f, 0.f);
 			GetHUD()->SetBlack(1.f);
-			GetHUD()->FadeBlack(0.f, 1.f);
-			GetHUD()->ShowStamp(LOCTEXT("S.Hunt", "FRI OCT 14 2011\n9:31 PM"));
+			GetHUD()->FadeBlack(0.f, 0.8f);
+			GetHUD()->ShowStamp(LOCTEXT("S.Hunt", "SAT OCT 15 2011\n3:27 AM"));
 		}
 	});
 	Reach(EStoryBeat::Hunt);
 	Do([this]
 	{
-		// A deputy who is already on the road gets here sooner than one Carol has to find.
-		Night->HuntSeconds = Game->Facts.bCalledPolice ? 160.f : 195.f;
 		Item(TEXT("KeyOnHook"))->SetShown(false);
 		Door(TEXT("Door_Front"))->SetStoryUse(FText::GetEmpty(), nullptr);
-		Door(TEXT("Door_Front"))->SetRefusal(true, LOCTEXT("7.01", "The key. It was on the hook. I put it on the hook."));
+		Door(TEXT("Door_Front"))->SetRefusal(true, LOCTEXT("5.30", "The key. It was on the hook."));
 		HallGlow->SetActorHiddenInGame(true);
 		Night->CutPower();
 	});
@@ -1194,96 +1370,102 @@ void AStoryDirector::PlayHunt()
 			Item(TEXT("KeyByHatch"))->SetShown(false);
 			Sound(TEXT("Keys"), GetEllen()->GetActorLocation(), 0.5f);
 			Door(TEXT("Door_Front"))->SetRefusal(false, FText::GetEmpty());
-			Thought(LOCTEXT("GotKey", "He had it with him. The front door. The road."));
+			Thought(LOCTEXT("5.32", "The key. He had the key."));
+		});
+		const auto Notice = [this](const FText& Text, TFunction<bool(float)> Notices)
+		{
+			Meanwhile([this, Text, Notices](float Delta)
+			{
+				if (Night->GetPhase() != ENightPhase::Hunt)
+				{
+					return true;
+				}
+				if (!Notices(Delta) || !GetHUD()->GetThought().IsEmpty())
+				{
+					return false;
+				}
+				Thought(Text);
+				return true;
+			});
+		};
+		Notice(LOCTEXT("5.31", "There's a bed down there."), [this, Stared = 0.f](float Delta) mutable
+		{
+			Stared = GetEllen()->IsFlashlightOn() && IsLookingAt(Item(TEXT("HatchOpen"))->GetActorLocation() + FVector(0, 0, 4), 22.f, 260.f) ? Stared + Delta : 0.f;
+			return Stared > 0.5f;
 		});
 		// The windows, for anyone who thinks of them.
-		Meanwhile([this, Stared = 0.f](float Delta) mutable
+		Notice(LOCTEXT("5.35", "Screwed shut. Every single one."), [this, Stared = 0.f](float Delta) mutable
 		{
-			const bool bWindow = IsLookingAt(Plan(2.5, 0.0, 1.5), 14.f, 200.f) || IsLookingAt(Plan(9.25, 0.0, 1.5), 14.f, 200.f) || IsLookingAt(Plan(9.25, 9.0, 1.5), 14.f, 200.f) || IsLookingAt(Plan(3.6, 9.0, 1.5), 14.f, 200.f);
+			const bool bWindow = IsLookingAt(Plan(2.5, 0.0, 1.5), 14.f, 200.f) || IsLookingAt(Plan(9.25, 0.0, 1.5), 14.f, 200.f) || IsLookingAt(Plan(9.25, 9.0, 1.5), 14.f, 200.f);
 			Stared = bWindow ? Stared + Delta : 0.f;
-			if (Stared > 1.1f && GetHUD()->GetThought().IsEmpty())
-			{
-				Thought(LOCTEXT("7.03", "Screwed shut. Every October. Every single one."));
-				return true;
-			}
-			return Night->GetPhase() != ENightPhase::Hunt;
+			return Stared > 1.1f;
 		});
 		// Down at the end of the drive, somebody can see her.
-		Meanwhile([this](float)
+		Notice(LOCTEXT("5.33", "Headlights. That's him. That's Ruiz."), [this](float)
 		{
 			const FVector Here = GetEllen()->GetActorLocation();
-			if (Here.X < -2050.0 && FMath::Abs(Here.Y - 575.0) < 700.0 && Night->GetPhase() == ENightPhase::Hunt)
+			if (Here.X > -2050.0 || FMath::Abs(Here.Y - 575.0) > 700.0)
 			{
-				Thought(LOCTEXT("Gate", "The gate. There's no car at the gate. There never was."));
-				Night->HurryHelp(16.f);
+				return false;
+			}
+			Night->HurryHelp(16.f);
+			return true;
+		});
+		// The one thing he says: through the bathroom door, or somewhere in the dark if she never locks herself in.
+		Meanwhile([this](float)
+		{
+			AVisitorCharacter* He = Night->GetVisitor();
+			if (Night->GetPhase() != ENightPhase::Hunt || !He)
+			{
 				return true;
 			}
-			return Night->GetPhase() != ENightPhase::Hunt;
+			const ADoorActor* Locked = He->GetLockedDoor();
+			const double Away = FVector::Dist(He->GetActorLocation(), GetEllen()->GetActorLocation());
+			const bool bAtDoor = Locked && Locked->IsInside(GetEllen()->GetActorLocation()) && He->GetStateSeconds() > 0.7f;
+			const bool bInTheDark = Night->GetHuntTime() > 105.f && He->GetState() == EVisitorState::Searching && Away > 330.0 && Away < 900.0;
+			if ((!bAtDoor && !bInTheDark) || GetHUD()->IsSpeaking())
+			{
+				return false;
+			}
+			bHeSpoke = true;
+			AChapterHUD::ShowLine(GetEllen(), SaysMan, LOCTEXT("5.20", "They already looked."), 0.f, He);
+			return true;
 		});
 	});
-	// He texts. If the phone rings, he follows the sound.
-	const auto At = [this](float Seconds, TFunction<FText()> Say)
+	Wait(1.f);
+	Think(LOCTEXT("5.01", "He never left."));
+	// She calls as soon as he is far enough away not to hear it.
+	Until([this]
+	{
+		const AVisitorCharacter* He = Night->GetVisitor();
+		return Night->GetHuntTime() > 30.f || (Night->GetHuntTime() > 7.f && He && FVector::Dist(He->GetActorLocation(), GetEllen()->GetActorLocation()) > 620.0);
+	});
+	Do([this] { GetEllen()->GetPhone()->Call = LOCTEXT("Calling", "Calling 911"); Sound2D(TEXT("Phone_Dial"), 0.3f); });
+	Wait(2.f);
+	Line(SaysEllen, LOCTEXT("5.10", "It's me again. He's still here. He's in the house."));
+	Line(SaysDispatcher, LOCTEXT("5.11", "Deputy Ruiz is turning around. Nine minutes. Get behind a door that locks."));
+	Do([this]
+	{
+		GetEllen()->GetPhone()->Call = FText::GetEmpty();
+		Night->HurryHelp(170.f);
+	});
+	const auto At = [this](float Seconds, const FText& Text)
 	{
 		Until([this, Seconds] { return Night->GetHuntTime() >= Seconds; });
-		Do([this, Say]
+		Do([this, Text]
 		{
 			if (Night->GetPhase() == ENightPhase::Hunt)
 			{
-				GetEllen()->GetPhone()->Receive(FromTom, Say());
+				GetEllen()->GetPhone()->Receive(FromDanny, Text);
 			}
 		});
 	};
-	At(16.f, [this] { return Game->Facts.bSaidAlone ? LOCTEXT("7.10", "You said it was just you") : LOCTEXT("7.11", "What time does your brother get here"); });
-	At(42.f, [this] { return GetEllen()->GetPhone()->IsSilenced() ? LOCTEXT("7.12", "I can't hear your phone Ellen") : LOCTEXT("7.12b", "I like your ringtone Ellen"); });
-	At(74.f, [this] { return GetEllen()->IsFlashlightOn() ? LOCTEXT("7.14", "You can put the light out. I know where everything is") : LOCTEXT("7.13", "Your dad never locked that door"); });
-	At(112.f, [] { return LOCTEXT("7.15", "He used to talk to me through the floor. He thought I was the pipes"); });
+	At(52.f, LOCTEXT("M.Heard", "The county called me. Are you ok??"));
+	At(104.f, LOCTEXT("M.PickUp", "Ellen pick up"));
 	Until([] { return false; });
 }
 
 // The endings
-
-void AStoryDirector::PlaySurvived()
-{
-	Do([this] { GetHUD()->SetObjective(FText::GetEmpty()); Night->GetSuspense()->SetMood(EMood::Quiet); });
-	Tear(LOCTEXT("S.After", "SAT OCT 15 2011\n10:58 AM"), [this]
-	{
-		FreezeEllen(true);
-		LookThrough(TEXT("TapeCamera"));
-		GetHUD()->SetTapeOnly(true);
-		Night->GetSuspense()->SetTape(1.f);
-		Find<AWeatherActor>(TEXT("Weather"))->SetMuted(true);
-		TapeSound = UGameplayStatics::SpawnSound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Tape_Hiss.Tape_Hiss")), 0.6f);
-	});
-	Wait(1.5f);
-	Line(SaysRuiz, LOCTEXT("8.01", "We went under the house this morning."));
-	Line(SaysRuiz, LOCTEXT("8.02", "There's a bed down there. Cans. A lot of newspapers."));
-	Line(SaysEllen, LOCTEXT("8.03", "It's been empty since April. Since Dad died."));
-	Wait(1.2f);
-	Line(SaysRuiz, LOCTEXT("8.04", "The oldest one's from 2009."));
-	Wait(2.5f);
-	Do([this]
-	{
-		const int32 Clues = Game->Facts.Clues.Num();
-		Line(SaysEllen, Clues <= 1 ? LOCTEXT("8.10", "I didn't notice anything. He was nice. He was really nice.")
-			: Clues <= 3 ? LOCTEXT("8.11", "There were things. I told myself they were nothing.")
-			: LOCTEXT("8.12", "I knew. Some part of me knew. And I was polite to him."));
-	});
-	Wait(1.8f);
-	Do([this]
-	{
-		Night->GetSuspense()->Tear(0.9f);
-		GetHUD()->FadeBlack(1.f, 0.2f);
-		if (TapeSound) { TapeSound->FadeOut(0.5f, 0.f); }
-	});
-	Wait(2.f);
-	Do([this] { GetHUD()->SetTitle(FText::GetEmpty(), FText::GetEmpty()); GetHUD()->SetTitle(LOCTEXT("Later", "THREE WEEKS LATER"), FText::GetEmpty()); });
-	Wait(3.5f);
-	Do([this] { Sound2D(TEXT("Phone_Ring"), 0.7f); });
-	Wait(1.6f);
-	Do([this] { GetHUD()->SetTitle(LOCTEXT("8.20", "This place is warmer"), FromStranger); });
-	Wait(5.f);
-	ShowEndMenu([this] { return FText::Format(LOCTEXT("EndSurvived", "You made it through the night. Clues found: {0} of 5."), FMath::Min(Game->Facts.Clues.Num(), 5)); });
-}
 
 void AStoryDirector::ShowEndMenu(TFunction<FText()> Say)
 {
@@ -1297,19 +1479,74 @@ void AStoryDirector::ShowEndMenu(TFunction<FText()> Say)
 	});
 }
 
+void AStoryDirector::PlaySurvived()
+{
+	Later(LOCTEXT("S.After", "SAT OCT 15 2011\n8:20 AM"), [this]
+	{
+		Night->GetSuspense()->SetMood(EMood::Quiet);
+		for (TActorIterator<ADeputyCharacter> It(GetWorld()); It; ++It)
+		{
+			It->Destroy();
+		}
+		MakeItDay();
+		SetLamp(TEXT("HallLight"), true);
+		GetEllen()->SetFlashlight(false);
+		GetEllen()->UnCrouch();
+		LookThroughHer();
+		PutEllen(5.84f, 6.45f, -8.f);
+		GetWorld()->GetFirstPlayerController()->SetControlRotation(FRotator(-13.f, -7.f, 0.f));
+		ShineDay(5.10f, 6.62f, 1.75f, 5.f);
+		GetWorld()->GetFirstPlayerController()->SetIgnoreMoveInput(true);
+		GetHUD()->SetTapeOnly(true);
+		Item(TEXT("KeyByHatch"))->SetShown(false);
+		Door(TEXT("Door_Utility"))->SetOpen(true);
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Officer = GetWorld()->SpawnActor<ADeputyCharacter>(Plan(5.36, 7.78, 0.92), FRotator(0.f, 150.f, 0.f), Params);
+		Officer->SetFlashlight(false);
+		Officer->Face(GetEllen());
+	}, 2.2f);
+	Wait(1.f);
+	Line(SaysRuiz, LOCTEXT("7.01", "There's a bed down there. Oldest newspaper's from 2009."));
+	Wait(0.7f);
+	Line(SaysEllen, LOCTEXT("7.02", "Dad was still living here in 2009."));
+	Wait(2.4f);
+	Line(SaysEllen, LOCTEXT("7.03", "Why did he break the window?"));
+	Wait(1.2f);
+	Line(SaysRuiz, LOCTEXT("7.04", "So you'd call us."));
+	Wait(1.f);
+	Line(SaysRuiz, LOCTEXT("7.05", "So we'd come, and tell you there was nobody here."));
+	Wait(2.2f);
+	Do([this] { GetHUD()->FadeBlack(1.f, 0.4f); FreezeEllen(true); });
+	Wait(2.f);
+	ShowEndMenu([this]
+	{
+		return FText::Format(LOCTEXT("EndSurvived", "You made it through the night. Five small things were wrong that evening. You saw {0} of them."), FMath::Min(Game->Facts.Signs.Num(), 5));
+	});
+}
+
 void AStoryDirector::PlayCaught()
 {
 	Do([this]
 	{
 		FreezeEllen(true);
+		GetHUD()->CancelAsk();
+		GetEllen()->GetPhone()->Call = FText::GetEmpty();
 		GetHUD()->SetObjective(FText::GetEmpty());
 		GetHUD()->FadeBlack(1.f, 0.12f);
 		Night->GetSuspense()->SetMood(EMood::Quiet);
 		GetHUD()->SetTapeOnly(true);
 	});
-	Wait(1.2f);
-	Line(SaysTom, LOCTEXT("9.01", "There you are."));
-	Wait(1.f);
+	Wait(1.4f);
+	Do([this]
+	{
+		// The first time, nobody has looked yet.
+		if (!bHeSpoke && Beat == EStoryBeat::Hunt)
+		{
+			Line(SaysMan, LOCTEXT("5.20", "They already looked."));
+			Wait(1.2f);
+		}
+	});
 	Do([this]
 	{
 		if (Game->bSawCaughtEnding)
@@ -1317,42 +1554,65 @@ void AStoryDirector::PlayCaught()
 			return;
 		}
 		Game->bSawCaughtEnding = true;
-		Tear(LOCTEXT("S.After", "SAT OCT 15 2011\n10:58 AM"), [this]
+		Later(LOCTEXT("S.Morning", "SAT OCT 15 2011\n9:20 AM"), [this]
 		{
-			LookThrough(TEXT("TapeCamera"));
-			Night->GetSuspense()->SetTape(1.f);
-			Find<AWeatherActor>(TEXT("Weather"))->SetMuted(true);
-			TapeSound = UGameplayStatics::SpawnSound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Tape_Hiss.Tape_Hiss")), 0.6f);
-		});
-		Wait(1.5f);
-		Line(SaysRuiz, LOCTEXT("9.10", "And after 9:41 she didn't answer."));
-		Line(SaysCarol, LOCTEXT("9.11", "No."));
-		Line(SaysRuiz, LOCTEXT("9.12", "Nothing since?"));
+			// Everything is where it belongs, except for her and Dad's car.
+			MakeItDay();
+			for (const TCHAR* Name : {TEXT("LivingLamp"), TEXT("DadsLamp"), TEXT("EllenLamp"), TEXT("HallLight"), TEXT("KitchenLight"), TEXT("BathroomLight"), TEXT("PorchLight")})
+			{
+				SetLamp(Name, false);
+			}
+			for (const TCHAR* Name : {TEXT("Door_Ellen"), TEXT("Door_Utility"), TEXT("Door_Dad"), TEXT("Door_Bathroom")})
+			{
+				Door(Name)->SetLocked(false);
+				Door(Name)->SetOpen(true);
+			}
+			Door(TEXT("Door_Front"))->SetOpen(false);
+			Item(TEXT("HatchOpen"))->SetShown(false);
+			Item(TEXT("HatchRug"))->SetShown(true);
+			Item(TEXT("KeyByHatch"))->SetShown(false);
+			Item(TEXT("KeyOnHook"))->SetShown(true);
+			GetEllen()->SetActorHiddenInGame(true);
+			Find<AActor>(TEXT("DadsCar"))->SetActorHiddenInGame(true);
+			APoliceCarActor* Car = GetWorld()->SpawnActor<APoliceCarActor>(Plan(5.75, -8.2, -0.4), FRotator(0.f, -90.f, 0.f));
+			Car->ComeQuietly();
+			LookThrough(TEXT("MorningDrive"));
+		}, 2.f);
 		Wait(1.f);
-		Line(SaysCarol, LOCTEXT("9.13", "I got one this morning. From her phone."));
-		Line(SaysRuiz, LOCTEXT("9.14", "What did it say?"));
-		Wait(1.8f);
-		Line(SaysCarol, LOCTEXT("9.15", "It said the house is off the market."));
-		Wait(1.2f);
+		Do([this] { Sound2D(TEXT("Police_Radio"), 0.25f); });
 		Do([this]
 		{
-			Night->GetSuspense()->Tear(0.8f);
-			GetHUD()->FadeBlack(1.f, 0.2f);
-			if (TapeSound) { TapeSound->FadeOut(0.5f, 0.f); }
+			Meanwhile([this, Shot = 0, Seconds = 0.f](float Delta) mutable
+			{
+				Seconds += Delta * PaceVariable.GetValueOnGameThread();
+				if (Seconds > 2.4f + 2.f * Shot)
+				{
+					Shot == 0 ? ShineDay(9.25f, 7.9f, 1.9f, 9.f) : ShineDay(6.1f, 1.3f, 1.9f, 5.f);
+					LookThrough(Shot++ == 0 ? TEXT("MorningBed") : TEXT("MorningHook"));
+				}
+				return Shot > 1;
+			});
 		});
-		Wait(1.2f);
+		Line(SaysRuiz, LOCTEXT("8.01", "418 Larch Road. The movers called it in. House is empty, bed's made, car's gone."));
+		Wait(0.9f);
+		Do([this] { ShineDay(5.75f, 6.9f, 2.1f, 7.f); LookThrough(TEXT("MorningRug")); });
+		Wait(1.1f);
+		Line(SaysRuiz, LOCTEXT("8.02", "Looks like she saw herself out."));
+		Wait(2.6f);
+		Do([this] { GetHUD()->FadeBlack(1.f, 0.3f); });
+		Wait(1.4f);
 	});
 	ShowEndMenu([]
 	{
 		// One thing worth knowing each time, so the next night goes better.
 		static int32 Turn = 0;
 		const FText Tips[] = {
-			LOCTEXT("Tip1", "He feels a flashlight on his back, and sees it from far away. Turn it off when you hear him."),
-			LOCTEXT("Tip2", "Silence your phone before he texts. Hold V."),
+			LOCTEXT("Tip1", "He sees a flashlight from far away. Turn it off when you hear him."),
+			LOCTEXT("Tip2", "Silence your phone before somebody calls. Hold V."),
 			LOCTEXT("Tip3", "He hears doors and footsteps. Crouch to move quietly."),
-			LOCTEXT("Tip4", "The bathroom door locks from the inside, but it only holds him once."),
-			LOCTEXT("Tip5", "The radio still works in the dark, and he can't leave it alone."),
-			LOCTEXT("Tip6", "He dropped the front door key where he came out. At the end of the drive, help comes sooner.")};
+			LOCTEXT("Tip4", "The bathroom door locks from the inside. When he means it, it won't hold him for long."),
+			LOCTEXT("Tip5", "The radio in the end bedroom works in the dark, and he can't leave it alone."),
+			LOCTEXT("Tip6", "The front door key lies where he comes out. At the end of the drive, help is closer.")};
 		return Tips[Turn++ % UE_ARRAY_COUNT(Tips)];
 	});
 }

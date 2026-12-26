@@ -12,13 +12,16 @@ namespace
 {
 	const TCHAR* SaveName = TEXT("Chapter");
 
+	constexpr int32 ThisStory = 2;
+	constexpr int32 LastBeat = static_cast<int32>(EStoryBeat::Hunt);
+
 	/** The same as in Tools/build_house.py. */
 	constexpr float UsualExposure = 1.35f;
 
 	TAutoConsoleVariable<int32> StartVariable(TEXT("sho.Start"), -1,
 		TEXT("What the level does when it opens: 0 title, 1 story, 2 tutorial, 3 free roam. -1 leaves it to the menus."));
 	TAutoConsoleVariable<int32> BeatVariable(TEXT("sho.Beat"), -1,
-		TEXT("The part of the story to start from, 0 to 7. -1 leaves it to the menus."));
+		TEXT("The part of the story to start from, 0 to 4. -1 leaves it to the menus."));
 }
 
 UChapterGame* UChapterGame::Get(const UObject* WorldContext)
@@ -40,12 +43,20 @@ void UChapterGame::Init()
 	{
 		Save = NewObject<UChapterSave>(this);
 	}
+	if (Save->Story != ThisStory)
+	{
+		// The options stay.
+		Save->Story = ThisStory;
+		Save->bHasCheckpoint = false;
+		Save->Checkpoint = EStoryBeat::Evening;
+		Save->Facts = FStoryFacts();
+	}
 }
 
 EStoryBeat UChapterGame::GetBeat() const
 {
 	const int32 Forced = BeatVariable.GetValueOnGameThread();
-	return Forced >= 0 ? static_cast<EStoryBeat>(FMath::Min(Forced, 7)) : Beat;
+	return Forced >= 0 ? static_cast<EStoryBeat>(FMath::Min(Forced, LastBeat)) : Beat;
 }
 
 EChapterStart UChapterGame::GetStart() const
@@ -63,7 +74,7 @@ void UChapterGame::Begin(EChapterStart What, EStoryBeat From)
 		// Menus still work in a test. They just steer the variable instead.
 		StartVariable->Set(static_cast<int32>(What), ECVF_SetByConsole);
 	}
-	if (What == EChapterStart::Story && From <= EStoryBeat::Packing)
+	if (What == EChapterStart::Story && From == EStoryBeat::Evening)
 	{
 		Facts = FStoryFacts();
 	}

@@ -53,6 +53,15 @@ public:
 	UPhoneComponent* GetPhone() const { return Phone; }
 	UCameraComponent* GetCamera() const { return Camera; }
 
+	/** Before she finds it, there is no flashlight to turn on. */
+	void SetHasFlashlight(bool bHas) { bHasFlashlight = bHas; }
+	bool HasFlashlight() const { return bHasFlashlight; }
+
+	/** Lies in bed with her head here, and gets up when the player starts to walk. */
+	void LieDown(const FVector& Head);
+	void GetUp();
+	bool IsLying() const { return bLying; }
+
 	/** Walks slower with her arms full. */
 	void SetCarrying(bool bCarry);
 	bool IsCarrying() const { return bCarrying; }
@@ -134,6 +143,11 @@ private:
 	TObjectPtr<UInputAction> ReadAction;
 
 	bool bCarrying = false;
+	bool bHasFlashlight = true;
+	bool bLying = false;
+	/** From standing to lying, from 0 to 1. */
+	float LyingAmount = 0.f;
+	FVector LyingHead = FVector::ZeroVector;
 	FVector LastStep = FVector::ZeroVector;
 	FRotator FlashlightAim = FRotator::ZeroRotator;
 	float Battery = 1.f;

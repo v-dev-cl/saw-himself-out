@@ -27,6 +27,12 @@ public:
 
 	bool HasStopped() const { return bStopped; }
 
+	/** Backs down the drive, and is gone at the end of it. */
+	void BackOutTo(const FVector& Where);
+
+	/** Without the siren. Nobody is dying. */
+	void ComeQuietly();
+
 	void SetDoorsOpen(bool bOpen);
 
 	/** Where someone stands who has just got out. */
@@ -82,6 +88,7 @@ private:
 	float DoorAmount = 0.f;
 	bool bDoorsOpen = false;
 	bool bDriving = false;
+	bool bBackwards = false;
 	bool bBraking = false;
 	bool bStopped = false;
 };

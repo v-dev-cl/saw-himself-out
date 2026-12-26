@@ -9,11 +9,12 @@ class AEllenCharacter;
 class UAudioComponent;
 class AReceiverActor;
 class USkeletalMeshComponent;
+class USpotLightComponent;
 
 UENUM(BlueprintType)
 enum class EVisitorState : uint8
 {
-	/** Not hunting. The story can still walk him about. */
+	/** Standing still. The story can still walk him about. */
 	Waiting,
 	/** Walking from room to room, drifting towards the player. */
 	Searching,
@@ -25,14 +26,14 @@ enum class EVisitorState : uint8
 	/** Trying a locked door. */
 	AtLockedDoor,
 	Caught,
-	/** The police are here. He goes back where he came from. */
+	/** Somebody is coming. He goes back where he came from. */
 	Leaving
 };
 
 DECLARE_MULTICAST_DELEGATE(FVisitorCaughtSignature);
 
-/** Tom. Hunts by sight and sound, opens doors, forces locks. Never runs until he sees her.
- *  Earlier in the evening he is a polite man with a face, who looks round the house. */
+/** The man in the sack. Nobody ever learns his name, and the code calls him Tom. Hunts by sight and sound, opens doors, forces locks.
+ *  Never runs until he sees her. The first time he plays a burglar: he has a flashlight, takes his time, and goes through the drawers. */
 UCLASS()
 class SAWHIMSELFOUT_API AVisitorCharacter : public AWalkerCharacter
 {
@@ -44,8 +45,11 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	UFUNCTION(BlueprintCallable, Category = "Visitor")
-	void BeginHunt();
+	/** Stands and listens for this long first, and then goes to look there. */
+	void BeginHunt(float ListenSeconds = 0.f, const FVector& LookFirst = FVector::ZeroVector);
+
+	/** Goes from room to room like someone who wants something, and it isn't her. */
+	void BeginBurglary();
 
 	UFUNCTION(BlueprintCallable, Category = "Visitor")
 	void EndHunt();
@@ -54,16 +58,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Visitor")
 	void Leave();
 
-	/** With the sack he is the thing from under the house. Without it he is the man who came to see it. */
-	UFUNCTION(BlueprintCallable, Category = "Visitor")
-	void SetMasked(bool bMasked);
-
-	/** He leaves his boots on the mat, out of politeness. */
-	UFUNCTION(BlueprintCallable, Category = "Visitor")
-	void SetBoots(bool bOn);
-
 	UFUNCTION(BlueprintPure, Category = "Visitor")
 	EVisitorState GetState() const { return State; }
+	float GetStateSeconds() const { return StateSeconds; }
+
+	/** The door he is trying, if he is. */
+	ADoorActor* GetLockedDoor() const { return State == EVisitorState::AtLockedDoor ? LockedDoor.Get() : nullptr; }
 
 	/** Whether he could spot her right now. */
 	UFUNCTION(BlueprintPure, Category = "Visitor")
@@ -72,6 +72,9 @@ public:
 	/** Whether her flashlight is shining on him, from any side. */
 	UFUNCTION(BlueprintPure, Category = "Visitor")
 	bool IsInBeam(const AEllenCharacter* Ellen) const;
+
+	/** Whether his own flashlight is on her. */
+	bool IsInHisLight(const AEllenCharacter* Ellen) const;
 
 	/** How close he is to having noticed her, from 0 to 1. */
 	float GetSuspicion() const;
@@ -111,6 +114,8 @@ public:
 
 protected:
 	virtual void OnLockedDoor(ADoorActor* Door) override;
+	/** Not even as a burglar. Anyone who listens could have known. */
+	virtual bool StepsOverLoudBoard() const override { return true; }
 
 private:
 	void HearNoise(const FVector& Where, float Radius, const AActor* Maker);
@@ -130,6 +135,13 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Clothes")
 	TObjectPtr<USkeletalMeshComponent> Sack;
 
+	UPROPERTY(VisibleAnywhere, Category = "Visitor")
+	TObjectPtr<USpotLightComponent> Flashlight;
+
+	bool bBurglar = false;
+	int32 RouteStop = 0;
+	int32 DrawersOpened = 0;
+	float ListenSeconds = 0.f;
 	EVisitorState State = EVisitorState::Waiting;
 	TArray<FVector> Rooms;
 	/** Places outside, for when she runs. */

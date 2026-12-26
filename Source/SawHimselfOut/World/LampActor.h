@@ -6,6 +6,7 @@
 #include "LampActor.generated.h"
 
 class UBoxComponent;
+class UMaterialInterface;
 class UPointLightComponent;
 class USoundBase;
 class UStaticMeshComponent;
@@ -47,6 +48,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lamp")
 	TObjectPtr<UStaticMeshComponent> Bulb;
+
+	/** What the bulb of the model itself looks like while the lamp is off. */
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> DeadBulb;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lamp")
 	TObjectPtr<UPointLightComponent> Light;

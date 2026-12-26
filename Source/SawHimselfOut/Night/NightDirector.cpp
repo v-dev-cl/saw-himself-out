@@ -16,6 +16,15 @@
 
 #define LOCTEXT_NAMESPACE "Night"
 
+namespace
+{
+	// Plan metres in Tools/house_layout.py, turned into cm: X is north, Y is east.
+	const FVector ByTheWindow(775.0, 428.0, 92.0);
+	/** The board she used to jump over. The only time he steps on it. */
+	const FVector KitchenFloor(770.0, 420.0, 90.0);
+	constexpr float StoryHeadStart = 4.4f;
+}
+
 ANightDirector::ANightDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -44,19 +53,76 @@ void ANightDirector::Say(const FText& Text, float Seconds) const
 void ANightDirector::LetStoryDecide()
 {
 	bStoryDecides = true;
+	bHelpIsComing = false;
+}
+
+void ANightDirector::BeginBurglary()
+{
+	EnterPhase(ENightPhase::Burglary);
+}
+
+void ANightDirector::BeginVisit()
+{
+	EnterPhase(ENightPhase::Visit);
+}
+
+void ANightDirector::HelpIsComing(float Seconds)
+{
+	HuntSeconds = PhaseSeconds + Seconds;
+	bHelpIsComing = true;
 }
 
 void ANightDirector::HurryHelp(float Seconds)
 {
 	HuntSeconds = FMath::Min(HuntSeconds, PhaseSeconds + Seconds);
+	bHelpIsComing = true;
 }
 
 void ANightDirector::CutPower()
 {
-	if (Phase == ENightPhase::Evening)
+	if (Phase == ENightPhase::Evening || Phase == ENightPhase::Visit)
 	{
 		EnterPhase(ENightPhase::PowerCut);
 	}
+}
+
+void ANightDirector::SendVisitor(const FVector& Where, const FRotator& Facing)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	Visitor = GetWorld()->SpawnActor<AVisitorCharacter>(Where, Facing, Params);
+	if (Visitor)
+	{
+		Visitor->OnCaught.AddUObject(this, &ANightDirector::OnCaught);
+	}
+	Suspense->SetVisitor(Visitor);
+	Suspense->SetMood(EMood::Hunt);
+}
+
+void ANightDirector::ShowHatch() const
+{
+	// The rug is thrown back, and the hatch stands open.
+	for (TActorIterator<AStoryItem> It(GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("HatchRug")) || It->ActorHasTag(TEXT("HatchOpen")))
+		{
+			It->SetShown(It->ActorHasTag(TEXT("HatchOpen")));
+		}
+	}
+}
+
+bool ANightDirector::CountDown()
+{
+	if (!bHelpIsComing)
+	{
+		return false;
+	}
+	if (AChapterHUD* HUD = GetHUD())
+	{
+		const int32 Left = FMath::Max(0, FMath::CeilToInt(HuntSeconds - PhaseSeconds));
+		HUD->SetObjective(FText::Format(LOCTEXT("Objective", "Stay hidden until the police arrive   {0}"), FText::FromString(FString::Printf(TEXT("%d:%02d"), Left / 60, Left % 60))));
+	}
+	return PhaseSeconds >= HuntSeconds;
 }
 
 void ANightDirector::EnterPhase(ENightPhase NewPhase)
@@ -72,29 +138,68 @@ void ANightDirector::EnterPhase(ENightPhase NewPhase)
 		House->SetPower(true);
 		break;
 
+	case ENightPhase::Burglary:
+		bHelpIsComing = false;
+		SendVisitor(ByTheWindow, FRotator(0.f, 180.f, 0.f));
+		if (Visitor)
+		{
+			Visitor->BeginBurglary();
+		}
+		break;
+
+	case ENightPhase::Visit:
+		if (Visitor)
+		{
+			Visitor->Leave();
+		}
+		Visitor = nullptr;
+		Suspense->SetVisitor(nullptr);
+		Suspense->SetMood(EMood::Quiet);
+		Rescue = GetWorld()->SpawnActor<ARescueScene>();
+		Rescue->MakeItAVisit();
+		if (AChapterHUD* HUD = GetHUD())
+		{
+			HUD->SetObjective(FText::GetEmpty());
+		}
+		break;
+
 	case ENightPhase::PowerCut:
+		bHelpIsComing = !bStoryDecides;
+		if (bStoryDecides)
+		{
+			// Until she calls, nobody is coming.
+			HuntSeconds = 100000.f;
+		}
 		House->SetPower(false);
 		UGameplayStatics::PlaySound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Power_Down.Power_Down")), 0.8f);
+		if (bStoryDecides)
+		{
+			ShowHatch();
+		}
 		break;
 
 	case ENightPhase::Hunt:
+		if (bStoryDecides)
+		{
+			SendVisitor(FVector(UHouseSubsystem::LoudBoard.X, UHouseSubsystem::LoudBoard.Y, 92.0), (KitchenFloor - UHouseSubsystem::LoudBoard).GetSafeNormal2D().Rotation());
+			if (Visitor)
+			{
+				Visitor->BeginHunt(2.6f, KitchenFloor);
+			}
+			break;
+		}
 		for (TActorIterator<ATargetPoint> It(GetWorld()); It; ++It)
 		{
 			if (It->ActorHasTag(TEXT("Hatch")))
 			{
-				FActorSpawnParameters Params;
-				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-				Visitor = GetWorld()->SpawnActor<AVisitorCharacter>(It->GetActorLocation() + FVector(0.f, 0.f, 92.f), It->GetActorRotation(), Params);
+				SendVisitor(It->GetActorLocation() + FVector(0.f, 0.f, 92.f), It->GetActorRotation());
 				break;
 			}
 		}
 		if (Visitor)
 		{
-			Visitor->OnCaught.AddUObject(this, &ANightDirector::OnCaught);
 			Visitor->BeginHunt();
 		}
-		Suspense->SetVisitor(Visitor);
-		Suspense->SetMood(EMood::Hunt);
 		break;
 
 	case ENightPhase::Rescue:
@@ -103,6 +208,10 @@ void ANightDirector::EnterPhase(ENightPhase NewPhase)
 			Visitor->Leave();
 		}
 		Suspense->SetMood(EMood::Rescue);
+		if (Rescue)
+		{
+			Rescue->Destroy();
+		}
 		Rescue = GetWorld()->SpawnActor<ARescueScene>();
 		if (AChapterHUD* HUD = GetHUD())
 		{
@@ -136,7 +245,7 @@ void ANightDirector::EnterPhase(ENightPhase NewPhase)
 			LOCTEXT("Tip3", "The bathroom door locks from the inside, but it only holds him once."),
 			LOCTEXT("Tip4", "The radio still works in the dark, and he can't leave it alone."),
 			LOCTEXT("Tip5", "Listen for his boots. When they stop, he is looking around.")};
-		FinishWith(LOCTEXT("Caught", "\"There you are.\""), Tips[Turn++ % UE_ARRAY_COUNT(Tips)]);
+		FinishWith(LOCTEXT("Caught", "He found you."), Tips[Turn++ % UE_ARRAY_COUNT(Tips)]);
 		break;
 	}
 	}
@@ -144,7 +253,7 @@ void ANightDirector::EnterPhase(ENightPhase NewPhase)
 
 void ANightDirector::OnCaught()
 {
-	if (Phase == ENightPhase::Hunt)
+	if (Phase == ENightPhase::Hunt || Phase == ENightPhase::Burglary)
 	{
 		EnterPhase(ENightPhase::Caught);
 	}
@@ -224,7 +333,32 @@ void ANightDirector::Tick(float DeltaSeconds)
 		break;
 	}
 
+	case ENightPhase::Burglary:
+		if (CountDown())
+		{
+			EnterPhase(ENightPhase::Visit);
+		}
+		break;
+
+	case ENightPhase::Visit:
+		// The story is in charge.
+		break;
+
 	case ENightPhase::PowerCut:
+		if (bStoryDecides)
+		{
+			// She knows that sound. It came from inside.
+			if (LinesSaid == 0 && PhaseSeconds > StoryHeadStart - 1.7f)
+			{
+				++LinesSaid;
+				House->PlaySoundAt(LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Floor_Creak_1.Floor_Creak_1")), UHouseSubsystem::LoudBoard, 1.3f, 2600.f);
+			}
+			if (PhaseSeconds >= StoryHeadStart)
+			{
+				EnterPhase(ENightPhase::Hunt);
+			}
+			break;
+		}
 		SayAfter(0, 1.5f, LOCTEXT("PowerOut", "Everything just died. The power's out."));
 		if (LinesSaid == 1 && PhaseSeconds > HeadStartSeconds - 3.f)
 		{
@@ -236,14 +370,7 @@ void ANightDirector::Tick(float DeltaSeconds)
 					House->PlaySoundAt(LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Hatch.Hatch")), It->GetActorLocation(), 1.f, 2600.f);
 				}
 			}
-			// The rug is thrown back, and the hatch stands open.
-			for (TActorIterator<AStoryItem> It(GetWorld()); It; ++It)
-			{
-				if (It->ActorHasTag(TEXT("HatchRug")) || It->ActorHasTag(TEXT("HatchOpen")))
-				{
-					It->SetShown(It->ActorHasTag(TEXT("HatchOpen")));
-				}
-			}
+			ShowHatch();
 		}
 		SayAfter(2, HeadStartSeconds - 0.8f, LOCTEXT("Hatch", "That came from under the house."));
 		if (PhaseSeconds >= HeadStartSeconds)
@@ -254,21 +381,21 @@ void ANightDirector::Tick(float DeltaSeconds)
 
 	case ENightPhase::Hunt:
 	{
-		SayAfter(0, 1.f, LOCTEXT("HideNow", "The bathroom locks. Or somewhere dark. Just be quiet."));
-		SayAfter(1, 7.f, LOCTEXT("OnTheirWay", "The police are on their way. I only have to last until they get here."));
-		const float TimeLeft = HuntSeconds - PhaseSeconds;
-		if (LinesSaid < 3 && TimeLeft < 14.5f)
+		if (!bStoryDecides)
+		{
+			SayAfter(0, 1.f, LOCTEXT("HideNow", "The bathroom locks. Or somewhere dark. Just be quiet."));
+			SayAfter(1, 7.f, LOCTEXT("OnTheirWay", "The police are on their way. I only have to last until they get here."));
+		}
+		if (LinesSaid < 3 && bHelpIsComing && HuntSeconds - PhaseSeconds < 14.5f)
 		{
 			LinesSaid = 3;
 			UGameplayStatics::PlaySound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Siren.Siren")), 0.45f);
-			Say(LOCTEXT("Siren", "A siren. Oh, thank God. Just a little longer."));
+			if (!bStoryDecides)
+			{
+				Say(LOCTEXT("Siren", "A siren. Oh, thank God. Just a little longer."));
+			}
 		}
-		if (AChapterHUD* HUD = GetHUD())
-		{
-			const int32 Left = FMath::Max(0, FMath::CeilToInt(TimeLeft));
-			HUD->SetObjective(FText::Format(LOCTEXT("Objective", "Stay hidden until the police arrive   {0}"), FText::FromString(FString::Printf(TEXT("%d:%02d"), Left / 60, Left % 60))));
-		}
-		if (PhaseSeconds >= HuntSeconds)
+		if (CountDown())
 		{
 			EnterPhase(ENightPhase::Rescue);
 		}

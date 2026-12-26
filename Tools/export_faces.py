@@ -1,4 +1,4 @@
-"""Copies the head, eyes and skin detail that make_heads.py starts from out of your own Unreal into Art/Faces.
+"""Copies the head, eyes, teeth and skin detail that make_heads.py starts from out of your own Unreal into Art/Faces.
 
 They are Epic's MetaHuman files, so they are not in the public repository. Please don't add them to it.
 Tools/setup.ps1 runs this with -EnablePlugins=MetaHuman,MetaHumanCharacter -ExecutePythonScript=<this file>.
@@ -12,6 +12,7 @@ HEAD = "/MetaHumanCharacter/Face/SKM_Face"
 PICTURES = ("/MetaHumanCharacter/Lookdev_UHM/Skin/Textures/Scalable_Normals/T_Pores_Neutral_Normal3C",
             "/MetaHumanCharacter/Lookdev_UHM/Eye/Textures/T_EyeSclera_D",
             "/MetaHumanCharacter/Lookdev_UHM/Eye/Textures/T_Iris001_01_D",
+            "/MetaHumanCharacter/Lookdev_UHM/Teeth/Textures/T_Teeth_BaseColor",
             "/MetaHumanCharacter/Textures/T_SkinMicroNormal")
 
 

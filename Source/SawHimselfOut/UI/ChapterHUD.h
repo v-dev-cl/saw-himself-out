@@ -19,9 +19,12 @@ enum class EMenuPage : uint8
 	Ending
 };
 
-/** Everything on screen that is not the house: menus, what people say, the phone, and what to do next. */
+class AWalkerCharacter;
+class UAudioComponent;
 class UFont;
+class USoundBase;
 
+/** Everything on screen that is not the house: menus, what people say, the phone, and what to do next. */
 UCLASS()
 class SAWHIMSELFOUT_API AChapterHUD : public AHUD
 {
@@ -32,12 +35,19 @@ public:
 
 	virtual void DrawHUD() override;
 
-	/** What Ellen thinks. Does nothing if no player controls this pawn. */
+	/** What Ellen says to herself. She doesn't interrupt anyone. Does nothing if no player controls this pawn. */
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	static void ShowThought(const APawn* Pawn, const FText& Text, float Seconds = 4.f);
 
-	/** What someone says out loud. No speaker makes it a thought. No time works it out from the length. */
-	static void ShowLine(const APawn* Pawn, const FText& Speaker, const FText& Text, float Seconds = 0.f);
+	/** What someone says, in words and out loud: with this person's mouth, or else in her ear. No speaker means she says it to herself.
+	 *  Returns how many seconds it takes. */
+	static float ShowLine(const APawn* Pawn, const FText& Speaker, const FText& Text, float Seconds = 0.f, AWalkerCharacter* Mouth = nullptr);
+
+	/** The recording of a line, which is named after its ID in the script. She whispers while somebody is in the house. */
+	static USoundBase* FindVoice(const UObject* WorldContext, const FText& Text, FString* Id = nullptr);
+
+	/** Somebody is in the middle of a line. */
+	bool IsSpeaking() const;
 
 	/** How long it takes to read this comfortably. */
 	static float GetReadingTime(const FText& Text);
@@ -58,6 +68,8 @@ public:
 	void Ask(const FText& First, const FText& Second, TFunction<void(bool)> Answer);
 	bool IsAsking() const { return (bool)OnAnswer; }
 	void AnswerWith(bool bFirst);
+	/** Too late to say anything. */
+	void CancelAsk() { OnAnswer = nullptr; }
 
 	/** A piece of paper to read. */
 	void ShowNote(const FText& Text);
@@ -67,7 +79,7 @@ public:
 	/** The date in the corner of the tape. */
 	void ShowStamp(const FText& Text, float Seconds = 6.f);
 
-	/** The interview tape is on screen: no dot, no phone, only what is said. */
+	/** Only a picture to watch: no dot, no phone, only what is said. */
 	void SetTapeOnly(bool bOn) { bTapeOnly = bOn; }
 
 	/** Black over everything but the words, from 0 to 1. */
@@ -145,6 +157,11 @@ private:
 	FText Speaker;
 	FText Thought;
 	double ThoughtEndsAt = 0.0;
+	double SpeakingEndsAt = 0.0;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> Speaking;
+
 	FText Stamp;
 	double StampEndsAt = 0.0;
 	FText Note;

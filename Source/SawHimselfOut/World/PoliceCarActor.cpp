@@ -19,6 +19,7 @@ namespace
 	constexpr float FrontWheels = 152.f, RearWheels = -142.f, Track = 80.f, WheelRadius = 34.f;
 	constexpr float HingeForward = 85.5f, HingeSide = 98.5f, DoorLength = 115.f;
 	constexpr float Cruise = 950.f;
+	constexpr float Reverse = 520.f;
 	constexpr float Braking = 330.f;
 	constexpr float Halflength = 280.f;
 }
@@ -169,6 +170,20 @@ void APoliceCarActor::DriveTo(const FVector& Where)
 	SetActorRotation(FRotator(0.f, (Where - GetActorLocation()).Rotation().Yaw - 90.f, 0.f));
 }
 
+void APoliceCarActor::BackOutTo(const FVector& Where)
+{
+	Destination = Where;
+	Speed = 0.f;
+	bDriving = bBackwards = true;
+	bBraking = bStopped = false;
+	Gravel->Play();
+}
+
+void APoliceCarActor::ComeQuietly()
+{
+	Siren->Stop();
+}
+
 bool APoliceCarActor::IsSomeoneAhead(float Within) const
 {
 	const APawn* Ellen = UGameplayStatics::GetPlayerPawn(this, 0);
@@ -176,7 +191,8 @@ bool APoliceCarActor::IsSomeoneAhead(float Within) const
 	{
 		return false;
 	}
-	const FVector Local = GetActorTransform().InverseTransformPosition(Ellen->GetActorLocation());
+	FVector Local = GetActorTransform().InverseTransformPosition(Ellen->GetActorLocation());
+	Local.Y *= bBackwards ? -1.0 : 1.0;
 	return FMath::Abs(Local.X) < 145.f && Local.Y > 0.f && Local.Y < Halflength + Within;
 }
 
@@ -227,8 +243,8 @@ void APoliceCarActor::Tick(float DeltaSeconds)
 	{
 		const float Left = FVector::Dist2D(Destination, GetActorLocation());
 		const float NeededToStop = Speed * Speed / (2.f * Braking);
-		const bool bBrake = Left <= NeededToStop || IsSomeoneAhead(NeededToStop + 130.f);
-		if (bBrake && !bBraking)
+		const bool bBrake = (Left <= NeededToStop && !bBackwards) || IsSomeoneAhead(NeededToStop + 130.f);
+		if (bBrake && !bBraking && !bBackwards)
 		{
 			bBraking = true;
 			if (UHouseSubsystem* House = UHouseSubsystem::Get(this))
@@ -236,16 +252,25 @@ void APoliceCarActor::Tick(float DeltaSeconds)
 				House->PlaySoundAt(LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Car_Stop.Car_Stop")), GetActorLocation(), 0.5f, 3500.f);
 			}
 		}
-		Speed = bBraking ? FMath::Max(0.f, Speed - Braking * DeltaSeconds) : Speed;
+		if (bBackwards)
+		{
+			// He waits until she is out of the way.
+			bBraking = false;
+			Speed = FMath::Clamp(Speed + (bBrake ? -Braking : 170.f) * DeltaSeconds, 0.f, Reverse);
+		}
+		else if (bBraking)
+		{
+			Speed = FMath::Max(0.f, Speed - Braking * DeltaSeconds);
+		}
 		const float Move = FMath::Min(Speed * DeltaSeconds, Left);
 		SetActorLocation(GetActorLocation() + (Destination - GetActorLocation()).GetSafeNormal2D() * Move);
 		for (UStaticMeshComponent* Wheel : Wheels)
 		{
-			Wheel->AddLocalRotation(FRotator(0.f, 0.f, FMath::RadiansToDegrees(Move / WheelRadius)));
+			Wheel->AddLocalRotation(FRotator(0.f, 0.f, FMath::RadiansToDegrees(Move / WheelRadius) * (bBackwards ? -1.f : 1.f)));
 		}
 		Gravel->SetVolumeMultiplier(FMath::Max(0.01f, 0.9f * Speed / Cruise));
 		Engine->SetPitchMultiplier(FMath::Lerp(0.8f, 1.5f, Speed / Cruise));
-		if (Speed <= 5.f || Left < 1.f)
+		if ((Speed <= 5.f && !bBackwards) || Left < 1.f)
 		{
 			bDriving = false;
 			bStopped = true;

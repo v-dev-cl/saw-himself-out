@@ -14,6 +14,10 @@ enum class ENightPhase : uint8
 {
 	/** Lights on. Nothing is wrong yet. */
 	Evening,
+	/** Somebody goes through the house with a flashlight. Only in the story. */
+	Burglary,
+	/** He is gone, and a deputy comes to look. Only in the story. */
+	Visit,
 	/** The power goes and the hatch opens. */
 	PowerCut,
 	Hunt,
@@ -23,7 +27,8 @@ enum class ENightPhase : uint8
 	Caught
 };
 
-/** Runs the night from the power cut to the hunt to the police. The story decides when it starts and what comes after. */
+/** Runs the dangerous parts of the night: the burglary, and the power cut, the hunt and the police. The story decides when they start and
+ *  what comes after. Without a story it is one evening, one hunt, and the police. */
 UCLASS()
 class SAWHIMSELFOUT_API ANightDirector : public AActor
 {
@@ -38,11 +43,23 @@ public:
 	/** The story is in charge: the evening lasts until it says so, and it shows the endings. */
 	void LetStoryDecide();
 
+	/** He walks in through the kitchen, or so it looks. */
+	void BeginBurglary();
+
+	/** He is gone, and the police are here to look. Happens by itself when the burglary is over. */
+	void BeginVisit();
+
+	/** Somebody has been called. She has to last this long from now, and the time is on the screen. */
+	void HelpIsComing(float Seconds);
+
 	/** From here on she only has to last this much longer. */
 	void HurryHelp(float Seconds);
 
-	/** Seconds of hunt so far. */
-	float GetHuntTime() const { return Phase == ENightPhase::Hunt ? PhaseSeconds : 0.f; }
+	/** She has to be quiet. */
+	bool IsSomeoneInTheHouse() const { return Phase == ENightPhase::Burglary || Phase == ENightPhase::PowerCut || Phase == ENightPhase::Hunt; }
+
+	/** Seconds of burglary or hunt so far. */
+	float GetHuntTime() const { return Phase == ENightPhase::Hunt || Phase == ENightPhase::Burglary ? PhaseSeconds : 0.f; }
 
 	USuspenseComponent* GetSuspense() const { return Suspense; }
 	ARescueScene* GetRescue() const { return Rescue; }
@@ -75,6 +92,10 @@ public:
 
 private:
 	void EnterPhase(ENightPhase NewPhase);
+	void SendVisitor(const FVector& Where, const FRotator& Facing);
+	void ShowHatch() const;
+	/** The time left at the top of the screen. Returns true when it has run out. */
+	bool CountDown();
 	void FinishWith(const FText& Title, const FText& Line);
 	void OnCaught();
 	void KeepInYard();
@@ -91,6 +112,7 @@ private:
 	TObjectPtr<ARescueScene> Rescue;
 
 	bool bStoryDecides = false;
+	bool bHelpIsComing = true;
 
 	ENightPhase Phase = ENightPhase::Evening;
 	float PhaseSeconds = 0.f;

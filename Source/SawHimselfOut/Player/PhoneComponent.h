@@ -40,6 +40,9 @@ public:
 	/** On screen, because something came in or she is reading it. */
 	bool IsShown() const;
 
+	/** Not only a call: there is something to read. */
+	bool ShowsMessages() const;
+
 	/** The silence key is down. */
 	void SetHolding(bool bHold);
 	void SetReading(bool bRead) { bReading = bRead && !Messages.IsEmpty(); }

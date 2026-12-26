@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -Only compile,tests   only these steps, after a change
 #   powershell -ExecutionPolicy Bypass -File Tools\setup.ps1 -From import          this step and all the ones after it
 #
-# The steps: download, mannequin, compile, faces, models, heads, import, clothes, house, tests. With -Only there is also pictures.
+# The steps: download, mannequin, compile, faces, models, heads, voices, uniforms, import, clothes, house, tests. With -Only there is also pictures.
 # Each one writes its log to Saved\Setup. The last line is SETUP_OK or SETUP_FAILED.
 #
 # -Tests "Story+Night.RadioLures" runs only the tests whose names start like that, and -NoTests runs none.
@@ -16,7 +16,7 @@ $root = (Resolve-Path "$PSScriptRoot\..").Path
 $project = "$root\SawHimselfOut.uproject"
 $work = "$root\Saved\Setup"
 $scripts = "$root\Tools".Replace("\", "/")  # Unreal reads a backslash in these as the start of a special character.
-$steps = "download", "mannequin", "compile", "faces", "models", "heads", "import", "clothes", "house", "tests"
+$steps = "download", "mannequin", "compile", "faces", "models", "heads", "voices", "uniforms", "import", "clothes", "house", "tests"
 $chosen = if ($Only) { @($Only -split "[, ]+" | Where-Object { $_ }) } else { $steps }
 
 function Stop-Setup([string]$Why) {
@@ -68,7 +68,8 @@ if (-not $Engine -or -not (Test-Path "$Engine\Engine\Binaries\Win64\UnrealEditor
     $missing += "Unreal Engine 5.9, from the Epic Games launcher. If it is in an unusual folder, add -Engine `"D:\Folder\UE_5.9`""
 } else {
     if (-not (Test-Path $mannequins)) { $missing += "Unreal's templates. In the Epic Games launcher, open the options of Unreal 5.9 and add Templates and Feature Packs" }
-    if (-not (Test-Path "$Engine\Engine\Plugins\MetaHuman\MetaHumanCharacter\Content\Face\SKM_Face.uasset")) {
+    if (-not (Test-Path "$Engine\Engine\Plugins\MetaHuman\MetaHumanCharacter\Content\Face\SKM_Face.uasset") -or
+        -not (Test-Path "$Engine\Engine\Plugins\MetaHuman\MetaHumanAnimator\Content\Speech2Face")) {
         $missing += "Unreal's MetaHuman files. In the Epic Games launcher, open the options of Unreal 5.9 and add everything called MetaHuman"
     }
 }
@@ -128,6 +129,7 @@ $do = @{
         $models = Start-Blender "models" "make_models.py" $modelArguments
         $forest = Start-Blender "forest" "make_forest.py" $modelArguments
         $music = Start-Blender "music" "make_music.py"
+        Complete-Tool (Start-Blender "cloth" "make_cloth.py") "CLOTH_OK"
         Complete-Tool (Start-Blender "sounds" "make_sounds.py") "SOUNDS_OK"
         Complete-Tool (Start-Blender "recordings" "cut_recordings.py") "CUTS_OK"
         Complete-Tool $music "MUSIC_OK"
@@ -135,12 +137,45 @@ $do = @{
         Complete-Tool $forest "FOREST_OK"
     }
     heads     = { Complete-Tool (Start-Blender "heads" "make_heads.py") "HEADS_OK" }
+    voices    = {
+        # Unreal listens to what the deputies say and moves a face. That becomes 32 shapes on our own heads.
+        $poses = "$work\poses"
+        $talk = "$work\talk"
+        New-Item -ItemType Directory -Force $poses, $talk, "$root\Content\Speech" | Out-Null
+        $face = "-EnablePlugins=MetaHuman,MetaHumanCharacter"
+        Complete-Tool (Start-Unreal "hear" "$face -nosound -ExecutePythonScript=`"$scripts/voices/hear_faces.py`"") "HEARD_OK"
+        try {
+            $env:FACE_OUT = $poses
+            Complete-Tool (Start-Unreal "bake" "$face -nosound -ExecCmds=`"Automation RunTests SawHimselfOut.Tools.BakeFaces;Quit`"") "Result=\{Success\} Name=\{BakeFaces\}"
+        } finally { $env:FACE_OUT = $null }
+        $two = "Ruiz", "Deputy" | ForEach-Object { Start-Blender "talk-$_" "voices\make_talk.py" "-- $_ `"$poses`" `"$talk`"" }
+        $two | ForEach-Object { Complete-Tool $_ "TALK_OK" }
+        Copy-Item "$talk\*.talk.json" "$root\Content\Speech" -Force
+        try {
+            $env:TALK_IN = $talk
+            $env:SPEECH_IN = "$root\Art\Voices\Lines"
+            Complete-Tool (Start-Unreal "speech" "-nosound -ExecutePythonScript=`"$scripts/voices/import_talk.py`"") "TALK_IMPORTED"
+        } finally { $env:TALK_IN = $env:SPEECH_IN = $null }
+        Remove-Item -Recurse -Force $poses, "$root\Content\Temp\Speech"  # Over a gigabyte that nothing needs any more.
+    }
+    uniforms  = {
+        # Unreal makes the bodies, and Blender hangs the cloth on them.
+        $forms = "$work\forms"
+        New-Item -ItemType Directory -Force $forms | Out-Null
+        try {
+            $env:DRESS = "forms"
+            $env:FORMS = $forms
+            Complete-Tool (Start-Unreal "forms" "-EnablePlugins=GeometryScripting -ExecutePythonScript=`"$scripts/dress_tom.py`"") "FORM_OK" 2
+        } finally { $env:DRESS = $env:FORMS = $null }
+        $two = "Deputy", "Partner" | ForEach-Object { Start-Blender "sew-$_" "sew_uniforms.py" "-- $_ `"$forms`"" }
+        $two | ForEach-Object { Complete-Tool $_ "SEW_OK" }
+    }
     import    = {
         # Unreal crashes if the materials are rewritten while the game's classes use them, so they start from nothing.
         if (Test-Path "$root\Content\Materials") { Remove-Item -Recurse -Force "$root\Content\Materials" }
         Complete-Tool (Start-Unreal "import" "-ExecutePythonScript=`"$scripts/import_assets.py`"") "IMPORT_OK"
     }
-    clothes   = { Complete-Tool (Start-Unreal "clothes" "-EnablePlugins=GeometryScripting -ExecutePythonScript=`"$scripts/dress_tom.py`"") "DRESS_OK" 3 }
+    clothes   = { Complete-Tool (Start-Unreal "clothes" "-EnablePlugins=GeometryScripting -ExecutePythonScript=`"$scripts/dress_tom.py`"") "DRESS_OK" 4 }
     house     = {
         $house = Start-Unreal "house" "-ExecCmds=`"py $scripts/build_house.py, py $scripts/bake_navigation.py`""
         Complete-Tool $house "(HOUSE|NAV)_OK" 2
@@ -152,7 +187,7 @@ $do = @{
         $good = @(Select-String -Path "$work\tests.log" -Pattern "Test Completed. Result=\{Success\} Name=\{(\w+)\}" | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
         $bad = @(Select-String -Path "$work\tests.log" -Pattern "Test Completed. Result=\{Fail\} Name=\{(\w+)\}" | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
         if ($bad) { Stop-Setup "these tests failed: $($bad -join ', '). See $work\tests.log" }
-        if ($good.Count -lt $(if ($Tests) { $names.Count } else { 28 })) { Stop-Setup "only $($good.Count) tests ran. Is a name wrong? See $work\tests.log" }
+        if ($good.Count -lt $(if ($Tests) { $names.Count } else { 35 })) { Stop-Setup "only $($good.Count) tests ran. Is a name wrong? See $work\tests.log" }
         Write-Output "    TESTS_OK $($good.Count) passed$(if ($Tests) { ': ' + ($good -join ', ') })"
     }
     pictures  = {

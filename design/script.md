@@ -1,409 +1,236 @@
 # Chapter script
 
-Companion to [design.md](design.md). Every line has an ID so it can go straight into a string table.
+Companion to [design.md](design.md). Spoilers, all of it.
 
-**How to read it**
-
-- `ELLEN (thought)` is a subtitle with no sound. She only comments in the moment, never looking back,
-  so the opening doesn't give away who is being interviewed.
-- `SMS` lines appear on the phone. `>` marks a player choice.
-- **Clue** marks a line that adds to `CluesFound`. The player has to go and look to hear it.
-
-**Characters**
+- Every line is spoken. Its ID is also the name of its recording: 1.01 is `V_1_01`. A name ending in `_w` is the same line whispered, used
+  while somebody is in the house.
+- `Text:` lines are messages on the phone, and have no voice.
+- Lines marked *optional* only come if the player does or looks at that thing.
 
 | Name | Who |
 |---|---|
-| Ellen Pruitt, 31 | The player. Practical, tired, polite to a fault |
-| "Tom Haskell", 50s | The man. Soft-spoken, considerate. Never raises his voice, never threatens |
-| Carol Dietz | The realtor. Friendly, scattered, too many messages |
-| Deputy Ruiz | Runs the interview. Heard, never seen |
-| Dispatcher | 911 |
+| Ellen Pruitt, 31 | The player. Practical, tired, clearing out her late father's house |
+| Danny | Her brother. Only on the phone |
+| Deputy Ruiz, 50s | Heavy, kind, has done this a thousand times |
+| A second deputy | Comes along at the end |
+| Dispatcher | County 911 |
+| The man | Never named. One line in the whole game |
 
-The man's rule: **everything odd he says has a reasonable explanation, and he offers it.**
-
----
-
-## Beat 0: The tape
-
-Black. Tape noise. Timestamp: `SAT OCT 15 2011  10:12 AM`. An empty table, a paper cup.
-
-| ID | Who | Line |
-|---|---|---|
-| 0.01 | RUIZ | Tape one. Saturday the fifteenth. |
-| 0.02 | RUIZ | Take your time. There's no wrong place to start. |
-| 0.03 | RUIZ | Actually, start with the text message. |
-
-The tape tears. Timestamp jumps to `FRI OCT 14 2011  6:40 PM`.
+The rule for everything before 3:25 AM: **it all fits an ordinary burglary.** Nobody mentions the small things that don't.
 
 ---
 
-## Beat 1: Packing
+## 0. An ordinary evening
 
-Living room. Rain. One lamp. **Objective: Finish packing.**
+`FRI OCT 14 2011  8:10 PM`. The living room, rain, one lamp. Danny is on the phone while she tapes three boxes and stacks them at the back door.
 
-| ID | Trigger | Who | Line |
+| ID | When | Who | Line |
 |---|---|---|---|
-| 1.01 | Start | ELLEN (thought) | Three more boxes. Then it's just a house. |
-| 1.02 | First box taped | ELLEN (thought) | Back door's fine for these. Nobody's using it. |
-| 1.03 | Looks at a window | ELLEN (thought) | He screwed the storm windows shut every October. Every single one. |
-| 1.04 | Loud floorboard | ELLEN (thought) | Still there. I used to jump over that one. |
-| 1.05 | Bedroom switch | ELLEN (thought) | Behind the door. Who puts a switch behind the door? |
+| 1.01 | On the phone | DANNY (phone) | You're not staying there tonight. |
+| 1.02 |  | ELLEN | It's one night, Danny. The movers are here at nine. |
+| 1.03 |  | DANNY (phone) | There's a motel on Route 9. I'd pay for it. |
+| 1.04 |  | ELLEN | I'm fine. I've got soup, and I've got three boxes left. |
+| 1.05 |  | DANNY (phone) | Is the heat on, at least? |
+| 1.06 |  | ELLEN | I turned it off this morning. I'll wear a sweater. |
+| 1.07 |  | DANNY (phone) | Does Dad's closet still open by itself? |
+| 1.08 |  | ELLEN | Every single time. |
+| 1.09 |  | DANNY (phone) | He hated that house at the end, you know. He said it kept him up. |
+| 1.10 |  | ELLEN | It's an old house. It makes noise. |
+| 1.11 |  | DANNY (phone) | That's what I told him. |
+| 1.12 |  | DANNY (phone) | Okay. Call me in the morning? |
+| 1.13 |  | ELLEN | I will. Night, Danny. |
+| 1.20 | The last box | ELLEN | That's the last one. A whole house, and it fits in the kitchen. |
 
-Three messages arrive, a few seconds apart, ringing loudly each time.
+Then the chores: put the soup on, start the washer, take the trash out to the porch, silence the phone, eat.
 
-| ID | Who | Line |
-|---|---|---|
-| 1.10 | SMS CAROL | Hi hon!! How's the packing |
-| 1.11 | SMS CAROL | Left my notes on the fridge w/ buyer names + times. DON'T throw out |
-| 1.12 | SMS CAROL | Also is the water heater gas or electric |
-| 1.13 | ELLEN (thought) | This thing never shuts up. |
-
-**Prompt: Hold [V] to silence the phone.** After the player does it:
-
-| ID | Who | Line |
-|---|---|---|
-| 1.14 | ELLEN (thought) | Better leave it on, actually. Movers might call. |
-
-Optional, in any order:
-
-| ID | Trigger | Who | Line |
+| ID | When | Who | Line |
 |---|---|---|---|
-| 1.20 | Fridge, **Clue** | ELLEN (thought) | I bought two sandwiches. I'm sure I bought two. |
-| 1.21 | Thermostat, **Clue** | ELLEN (thought) | I turned this off this morning. |
-| 1.22 | Closet, **Clue** | ELLEN (thought) | Dad's old blanket. I thought I packed this. |
-| 1.23 | Closet door | ELLEN (thought) | It never stays shut. It never has. |
-| 1.24 | Dad's photo | ELLEN (thought) | He kept saying the house was noisy. I told him all old houses are noisy. |
-| 1.25 | Fridge notes | *Note* | Tom Haskell, Columbus. Serious!! Wife, 2 kids. Will confirm day. / Ellen cell 555-0142 |
+| 1.21 | The stove | ELLEN | Tomato. Dad's last can. |
+| 1.24 | *Optional:* out on the porch | ELLEN | God, it's really coming down. |
+| 1.34 | *Optional:* the photo in the hall | ELLEN | Hi, Dad. |
+| 1.23 | *Optional:* the loud floorboard | ELLEN | Still there. I used to jump over that one. |
+| 1.33 | *Optional:* looks at a window for a while | ELLEN | He screwed the storm windows shut every October. Every single one. |
+| 1.36 | *Optional:* Dad's closet, open | ELLEN | Every single time. |
+
+Text: BUCKEYE MOVERS: *Confirming Sat 10/15, 9:00 AM, 418 Larch Rd. Please have all boxes TAPED. Thank you!*
+
+`8:50 PM`. Bowl in the sink, front door locked, key on the hook, flashlight, towel, teeth, bed.
+
+| ID | When | Who | Line |
+|---|---|---|---|
+| 1.26 | Hangs up the key | ELLEN | Key on the hook. Yes, Dad. |
+| 1.27 | After that | ELLEN | If the power goes, I'll want the flashlight. It's in Dad's drawers. |
+| 1.35 | *Optional:* tries F without a flashlight | ELLEN | The flashlight's in Dad's drawers. |
+| 1.28 | *Optional:* finds the hall switch | ELLEN | Behind the door. Who puts a light switch behind the door? |
+| 1.29 | Tries the flashlight | ELLEN | Still works. |
+| 1.30 | The washer is done | ELLEN | Towels are still in the washer. |
+| 1.31 | Brushes her teeth | ELLEN | Only door in this house that ever locked. |
+| 1.32 | Lies down | ELLEN | One more night. Then it's just a house. |
+
+Text: DANNY: *Night El. Leave your phone on ok?*
+
+**Five small things.** No line, no sound and no music points at them. The ending says how many she looked at.
+
+1. Two bowls in the sink. She used one.
+2. The heating is on. She turned it off this morning.
+3. Dad's closet is shut at night. It never stays shut.
+4. The rug in the utility closet has turned round.
+5. One of the boxes she taped has been taped twice.
 
 ---
 
-## Beat 2: The text
+## 1. The window
 
-`7:25 PM`. The third box is stacked against the back door. The phone rings.
+`SAT OCT 15 2011  2:47 AM`. Black, rain, and then glass. She lies in bed. There is no objective. Somebody with a flashlight goes through the kitchen
+drawers, and then through the house, room by room.
 
-| ID | Who | Line |
-|---|---|---|
-| 2.01 | SMS UNKNOWN | Hello, this is Tom Haskell. Carol gave me your number for the house on Larch Road |
-| 2.02 | SMS UNKNOWN | I am sorry for the short notice. Could I come and see it tonight |
+**Choice:** Call 911 / Text Danny
 
-**Choice 1**
-
-| ID | | Line | Sets |
+| ID | When | Who | Line |
 |---|---|---|---|
-| 2.10 | > | Sure, tonight works. It's a bit of a mess. | `AgreedTonight = true` |
-| 2.11 | SMS TOM | That is no trouble. Thank you Ellen | |
-| 2.20 | > | Sorry, tonight's not good. Tomorrow? | `AgreedTonight = false` |
-| 2.21 | SMS TOM | I understand Ellen. I am already on your road though. I will only be a minute | |
+| 2.10 | If she calls | DISPATCHER (phone) | 911. What's the address of your emergency? |
+| 2.11 |  | ELLEN (whispers) | 418 Larch Road. Somebody's in the house. He broke the kitchen window. |
+| 2.12 |  | DISPATCHER (phone) | Okay. Stay right where you are, and don't hang up. |
+| 2.13 |  | DISPATCHER (phone) | I have a deputy eleven minutes from you. Is there a door you can lock? |
+| 2.14 |  | ELLEN (whispers) | The bathroom. I'd have to go out in the hall. |
+| 2.15 |  | DISPATCHER (phone) | Then only if it's quiet. Don't turn on any lights. |
+| 2.16 | When he gets close | ELLEN (whispers) | He's coming this way. |
 
-| ID | Who | Line |
-|---|---|---|
-| 2.30 | ELLEN (thought) | I don't think I told him my name. ...Carol must have. |
+If she texts: ELLEN: *Someones in the house. Call 911. Dont call me* · DANNY: *What??* · DANNY: *They're sending somebody. Hide and stay quiet*
+
+Near the end the phone goes once more, unless she silenced it: *Missed call* from County 911, or *El??* from Danny.
+
+| ID | When | Who | Line |
+|---|---|---|---|
+| 2.23 | *Optional:* the front door | ELLEN (whispers) | Locked. The key's on the hook. |
+| 2.20 | Help comes up the drive | ELLEN (whispers) | Blue lights. In the trees. |
 
 ---
 
-## Beat 3: The door
+## 2. The deputy
 
-`7:50 PM`. Three slow knocks. No headlights came up the driveway.
+`3:02 AM`. Knocking. Ruiz walks through the house with her, opens every door, and stands on the rug.
 
-**Choice 2: Open the door, or keep the chain on.**
-
-### Opens the door (`LetHimIn = true`)
-
-| ID | Who | Line |
-|---|---|---|
-| 3.01 | TOM | Evening. You must be Ellen. Tom. |
-| 3.02 | ELLEN | Hi. Did you walk up? |
-| 3.03 | TOM | Left the car down at the gate. Your drive's about washed out. |
-| 3.04 | TOM | I'll take my boots off. I don't want to track anything in. |
-
-He sets his boots side by side on the mat, facing out. Go to beat 4.
-
-### Keeps the chain on (`LetHimIn = false`)
-
-| ID | Who | Line |
-|---|---|---|
-| 3.10 | TOM | Evening. Ellen? It's Tom. |
-| 3.11 | ELLEN | Hi. I'm sorry, it's just late, and I'm not really set up for this. |
-| 3.12 | TOM | No, no. You're right to be careful. |
-| 3.13 | TOM | Could I ask one thing? House this age, it'd have a crawlspace. |
-| 3.14 | ELLEN | I think so, yeah. I've never been down there. |
-| 3.15 | TOM | No. Cold, I'd think. |
-| 3.16 | TOM | You all right out here on your own? |
-
-**Choice 3** happens here, using lines 4.40 to 4.51.
-
-| ID | Trigger | Who | Line |
+| ID | When | Who | Line |
 |---|---|---|---|
-| 3.17 | – | TOM | I'll let you get on. Goodnight, Ellen. |
-| 3.18 | Looks at him, **Clue** | ELLEN (thought) | He's not even wet. |
+| 2.21 | Before the knock | ELLEN (whispers) | It's so quiet. |
+| 3.01 | At the door | RUIZ (shouts) | Sheriff's department! Ms. Pruitt? You can come out now! |
+| 3.02 | She lets him in | RUIZ | Ellen Pruitt? I'm Deputy Ruiz. Are you hurt? |
+| 3.03 |  | ELLEN | No. No, I'm okay. |
+| 3.04 |  | RUIZ | Is he still in there? |
+| 3.05 |  | ELLEN | I don't know. I never heard him leave. |
+| 3.06 |  | RUIZ | All right. Stay behind me, and don't touch anything. |
+| 3.07 | In the dark hall | RUIZ | Where's the light switch for this hall? |
+| 3.08 |  | ELLEN | Behind the bedroom door. Don't ask. |
+| 3.11 | Dad's room | RUIZ | Closet's clear. |
+| 3.10 | Kitchen | RUIZ | There's your window. |
+| 3.12 | Utility closet, on the rug | RUIZ | Just the washer. |
+| 3.20 | In the hall | RUIZ | Kitchen window's broken, and there's nobody here. Looks like he saw himself out. |
+| 3.21 |  | ELLEN | Did he take anything? |
+| 3.22 |  | RUIZ | You'd know better than me. Boxes, mostly. They hear a place is empty, and they come for the copper. |
+| 3.25 |  | RUIZ | I can run you to the motel. Or I come by again in an hour. |
 
-His steps cross the porch. No sound of them on the gravel. Go to beat 5, chain version.
+**Choice:** I'll go to the motel. / I'll be okay here.
+
+| ID | When | Who | Line |
+|---|---|---|---|
+| 3.30 | Motel | ELLEN | I'll go to the motel. |
+| 3.31 |  | RUIZ | Good. Get your things. I'll wait right here. |
+| 3.32 | She comes back with her bag | DISPATCHER (radio) | Unit four, tree down across Route 9, with a car under it. You're the closest. |
+| 3.33 |  | RUIZ | I have to take that. Ten minutes, Ms. Pruitt. Lock the door behind me, and I'll come straight back for you. |
+| 3.40 | Stay | ELLEN | I'll be okay here. |
+| 3.41 |  | RUIZ | All right. Lock the door behind me. I'll be back in an hour. |
+| 3.50 | He drives off, either way | ELLEN | It's over. There's nobody here. |
 
 ---
 
-## Beat 4: The tour
+## 3. The glass
 
-`7:55 PM`. **Objective: Show him the house.** He follows a few steps behind and stops when she stops.
+`3:25 AM`. **Objective: Sweep up the glass in the kitchen.** There is none.
 
-| ID | Trigger | Who | Line |
+| ID | When | Who | Line |
 |---|---|---|---|
-| 4.01 | Looks at coat, **Clue** | ELLEN (thought) | It's pouring. His coat's dry. |
+| 4.01 |  | ELLEN | Well, I'm not going back to sleep. I can sweep up the glass. |
+| 4.02 | With the broom, in the kitchen | ELLEN | Where's the glass? |
+| 4.03 | Leans out of the window | ELLEN | The glass is outside. |
+| 4.04 |  | ELLEN | ...All the glass is on the outside. |
 
-**Living room**
-
-| ID | Who | Line |
-|---|---|---|
-| 4.10 | TOM | Your dad had his chair here. Facing that way. |
-| 4.11 | ELLEN | ...Yeah. How did you know? |
-| 4.12 | TOM | Marks on the floor. |
-
-There are marks in the carpet, if the player looks.
-
-**Kitchen**
-
-| ID | Who | Line |
-|---|---|---|
-| 4.15 | TOM | These all going tomorrow? |
-| 4.16 | ELLEN | Movers come at nine. |
-| 4.17 | TOM | Nine. That's early. |
-
-**Hall.** He steps over the loud floorboard without looking down. If the hall light is off, he reaches
-behind the bedroom door and turns it on.
-
-| ID | Trigger | Who | Line |
-|---|---|---|---|
-| 4.20 | – | TOM | Funny place for a switch. |
-| 4.21 | Was watching him, **Clue** | ELLEN (thought) | It took me years to stop feeling around for that. |
-
-**Dad's room.** The closet door has drifted open. He lifts it slightly on its hinge and pushes. It clicks
-shut and stays shut.
-
-| ID | Who | Line |
-|---|---|---|
-| 4.30 | TOM | You have to lift it. |
-| 4.31 | ELLEN | It's never done that for me. |
-| 4.32 | TOM | They're all like that, these old doors. |
-| 4.33 | TOM | You staying out here by yourself tonight? |
-
-**Choice 3**
-
-| ID | | Line | Sets |
-|---|---|---|---|
-| 4.40 | > | Just me. Last night in the place. | `SaidAlone = true` |
-| 4.41 | TOM | Well. It's a good house to be quiet in. | |
-| 4.50 | > | No, my brother's on his way. | `SaidAlone = false` |
-| 4.51 | TOM | That's good. I didn't know you had a brother. | |
-
-**Utility closet.** He stays in the hall and doesn't come in.
-
-| ID | Who | Line |
-|---|---|---|
-| 4.60 | ELLEN | And that's laundry. There's a crawlspace under the rug, but you don't want to go down there. |
-| 4.61 | TOM | No. Cold, I'd think. |
+Behind her, the floorboard. The lights go out.
 
 ---
 
-## Beat 5: Goodbye
+## 4. The hunt
 
-### After the tour
+`3:27 AM`. The same man, no longer pretending.
 
-| ID | Who | Line |
-|---|---|---|
-| 5.01 | TOM | You've been very kind. Would you have one of those flyers? For my wife. |
-| 5.02 | ELLEN | Sure, they're in the kitchen. One second. |
-
-**Objective: Get a flyer from the kitchen.** When the player picks it up, in this order: the loud
-floorboard, the front door opening, the rain suddenly louder, the door closing. The hall is empty.
-His boots are gone.
-
-| ID | Who | Line |
-|---|---|---|
-| 5.03 | ELLEN | Tom? I've got your... |
-| 5.04 | ELLEN (thought) | Okay. Goodnight, then. |
-
-Note for staging: he stepped over that floorboard every time during the tour.
-
-### After the chain
-
-| ID | Who | Line |
-|---|---|---|
-| 5.10 | ELLEN (thought) | That was rude. Was that rude? |
-
-A knock from under the kitchen floor. Then another, further along.
-
-| ID | Who | Line |
-|---|---|---|
-| 5.11 | ELLEN (thought) | Pipes. |
-
-### Both
-
-**Objective: Lock up.** The player turns the key and hangs it on the hook.
-
-| ID | Trigger | Who | Line |
+| ID | When | Who | Line |
 |---|---|---|---|
-| 5.20 | Key on hook | ELLEN (thought) | Key on the hook. Yes, Dad. |
-| 5.21 | Looks out of the window | ELLEN (thought) | Can't see a car. Can't see the gate, either. |
-| 5.22 | Uses mattress | ELLEN (thought) | Ten minutes. Then the bathroom boxes. |
+| 5.01 | At once | ELLEN (whispers) | He never left. |
+| 5.10 | When he is far enough away | ELLEN (whispers) | It's me again. He's still here. He's in the house. |
+| 5.11 |  | DISPATCHER (phone) | Deputy Ruiz is turning around. Nine minutes. Get behind a door that locks. |
+| 5.20 | Through the bathroom door. Or somewhere in the dark, if she never locks herself in | THE MAN | They already looked. |
+| 5.30 | *Optional:* the front door | ELLEN (whispers) | The key. It was on the hook. |
+| 5.31 | *Optional:* light into the hatch | ELLEN (whispers) | There's a bed down there. |
+| 5.32 | *Optional:* the key by the hatch | ELLEN (whispers) | The key. He had the key. |
+| 5.33 | *Optional:* the end of the drive | ELLEN (whispers) | Headlights. That's him. That's Ruiz. |
+| 5.35 | *Optional:* looks at a window | ELLEN (whispers) | Screwed shut. Every single one. |
 
-The tape tears.
+Texts: DANNY: *The county called me. Are you ok??* · DANNY: *Ellen pick up*
 
----
+### Help comes
 
-## Beat 6: The realtor
-
-`9:20 PM`. Ellen's room, with the lamp on. The phone rings.
-
-| ID | Who | Line |
-|---|---|---|
-| 6.01 | SMS CAROL | Sorry so late hon!! Totally forgot to say. Tom Haskell cancelled this afternoon |
-| 6.02 | SMS CAROL | Wants to try again Thursday if you leave me the key |
-| 6.03 | SMS ELLEN | He came tonight |
-| 6.04 | SMS CAROL | Who did |
-| 6.05 | SMS ELLEN | Tom |
-| 6.06 | SMS CAROL | Ellen I was on the phone with Tom at 8. He's in Columbus |
-
-**Player choice: Call 911, or ask Carol for help.**
-
-### Calls 911 (`CalledPolice = true`)
-
-| ID | Who | Line |
-|---|---|---|
-| 6.10 | DISPATCHER | 911, what's the address of your emergency? |
-| 6.11 | ELLEN | 418 Larch Road. A man was here. He said he was somebody else. |
-| 6.12 | DISPATCHER | Is he in the house now, ma'am? |
-| 6.13 | ELLEN | No. No, he left. I heard him leave. |
-| 6.14 | DISPATCHER | Did you see him leave? |
-
-Four seconds of rain. No prompt, no answer.
-
-| ID | Who | Line |
-|---|---|---|
-| 6.15 | DISPATCHER | Ma'am? Is there a room there with a lock on it? |
-| 6.16 | ELLEN | The bathroom. |
-| 6.17 | DISPATCHER | I have a deputy at the Route 9 crossing. Go in there, lock it, and keep your ph... |
-
-### Asks Carol (`CalledPolice = false`)
-
-| ID | Who | Line |
-|---|---|---|
-| 6.20 | SMS ELLEN | Someone was here. He said he was Tom |
-| 6.21 | SMS CAROL | Is he gone |
-| 6.22 | SMS ELLEN | Yes. I heard the door |
-| 6.23 | SMS CAROL | Did you SEE him go |
-| 6.24 | SMS CAROL | Ellen lock yourself in the bathroom. I'm calling the sheriff right now |
-
-**Chain version:** 6.13 becomes "He left. I heard him on the porch." and 6.22 becomes "Yes. I heard him
-on the porch".
-
-### Both
-
-| ID | Who | Line |
-|---|---|---|
-| 6.30 | SMS TOM | It's not that cold down here |
-
-One second. Every light in the house goes out.
-
----
-
-## Beat 7: The phone
-
-`9:31 PM`. **Objective: Hide.** The hatch in the utility closet bangs open once. After that, he is quiet.
-
-If the player tries to leave:
-
-| ID | Trigger | Who | Line |
+| ID | When | Who | Line |
 |---|---|---|---|
-| 7.01 | Front door | ELLEN (thought) | The key. It was on the hook. I put it on the hook. |
-| 7.02 | Back door | ELLEN (thought) | The boxes. I'd never move them quietly. |
-| 7.03 | Window | ELLEN (thought) | Screwed shut. Every October. Every single one. |
-| – | Takes the key from the floor by the hatch | ELLEN (thought) | He had it with him. The front door. The road. |
-| – | Reaches the end of the drive | ELLEN (thought) | The gate. There's no car at the gate. There never was. |
-
-The key on the floor is the only other way out. At the end of the drive, help comes sooner.
-
-His messages. Each one makes the screen glow for 1.5 seconds, then rings if the phone is not silenced.
-
-| ID | When | Line |
-|---|---|---|
-| 7.10 | 16 s, `SaidAlone` | You said it was just you |
-| 7.11 | 16 s, not `SaidAlone` | What time does your brother get here |
-| 7.12 | 42 s, phone silenced | I can't hear your phone Ellen |
-| 7.12b | 42 s, phone not silenced | I like your ringtone Ellen |
-| 7.13 | 74 s, flashlight off | Your dad never locked that door |
-| 7.14 | 74 s, flashlight on | You can put the light out. I know where everything is |
-| 7.15 | 112 s | He used to talk to me through the floor. He thought I was the pipes |
-
-If the phone rings, he walks to where he heard it. If he reaches her, go to **Caught**.
-
-### The police
-
-When the clock runs out, blue and red lights come up the drive and Tom is gone.
-
-| ID | Who | Line |
-|---|---|---|
-| – | ELLEN (thought) | Blue lights. In the trees. They're here. |
-| – | RUIZ | Sheriff's department! Ellen Pruitt? |
-| – | RUIZ, 13 s later | Ellen? It's the police! Come on out, you're safe! |
-| – | RUIZ, at a locked bathroom | Ma'am? Sheriff's department. It's all right. You can open the door. |
-| – | RUIZ, 9 s later | All right, ma'am. I'm coming in. |
-
-When he finds her:
-
-| ID | Who | Line |
-|---|---|---|
-| – | RUIZ | Hey. Hey, it's all right. You're Ellen? |
-| – | ELLEN | He was under the house. The whole time, he was under the house. |
-| – | RUIZ | Stay with me. Don't go back in there. |
+| 6.01 |  | ELLEN (whispers) | Blue lights. Oh, thank God. |
+| 6.02 | Looking for her | RUIZ (shouts) | Ellen! It's Ruiz! Where are you? |
+| 6.03 |  | RUIZ (shouts) | Ellen? You can come out! You're safe! |
+| 6.04 | If the bathroom is locked | RUIZ | Ellen, it's Ruiz. It's all right. You can open the door. |
+| 6.05 |  | RUIZ | Okay. I'm coming in. |
+| 6.06 | He finds her | RUIZ | Hey. Hey, I've got you. |
+| 6.07 |  | ELLEN | He was here. He was here the whole time. |
+| 6.08 |  | RUIZ | I know. Don't look back. Just walk with me. |
+| 6.10 | From outside | DEPUTY (shouts) | Back yard's clear! |
 
 ---
 
-## Ending A: Survived
+## She holds out
 
-The tape tears. `SAT OCT 15 2011  10:58 AM`. The same table.
+`8:20 AM`. Daylight. Ruiz stands in the open hatch.
 
-| ID | Who | Line |
-|---|---|---|
-| 8.01 | RUIZ | We went under the house this morning. |
-| 8.02 | RUIZ | There's a bed down there. Cans. A lot of newspapers. |
-| 8.03 | ELLEN | It's been empty since April. Since Dad died. |
-| 8.04 | RUIZ | The oldest one's from 2009. |
+| ID | When | Who | Line |
+|---|---|---|---|
+| 7.01 |  | RUIZ | There's a bed down there. Oldest newspaper's from 2009. |
+| 7.02 |  | ELLEN | Dad was still living here in 2009. |
+| 7.03 |  | ELLEN | Why did he break the window? |
+| 7.04 |  | RUIZ | So you'd call us. |
+| 7.05 |  | RUIZ | So we'd come, and tell you there was nobody here. |
 
-Her last line depends on `CluesFound`:
+## He gets her
 
-| ID | Clues | Line |
-|---|---|---|
-| 8.10 | 0–1 | I didn't notice anything. He was nice. He was really nice. |
-| 8.11 | 2–3 | There were things. I told myself they were nothing. |
-| 8.12 | 4–5 | I knew. Some part of me knew. And I was polite to him. |
+The first time: black, his one line again, and `9:20 AM`. The police car, the made bed, the key on its hook, the rug where it belongs.
 
-Black. `THREE WEEKS LATER`. A phone rings, in a different room, with no rain.
+| ID | When | Who | Line |
+|---|---|---|---|
+| 8.01 |  | RUIZ (radio) | 418 Larch Road. The movers called it in. House is empty, bed's made, car's gone. |
+| 8.02 |  | RUIZ (radio) | Looks like she saw herself out. |
 
-| ID | Who | Line |
-|---|---|---|
-| 8.20 | SMS UNKNOWN | This place is warmer |
-
-Title.
+After that, one piece of advice each time, and the choice to try the night again.
 
 ---
 
-## Ending B: Caught
+## Said when needed
 
-He reaches her. Black.
-
-| ID | Who | Line |
-|---|---|---|
-| 9.01 | TOM | There you are. |
-
-The first time, the tape tears. `SAT OCT 15 2011  10:58 AM`. The same table. It was Carol on the tape the whole time.
-After that, only one hint and the choice to try the night again.
-
-| ID | Who | Line |
-|---|---|---|
-| 9.10 | RUIZ | And after 9:41 she didn't answer. |
-| 9.11 | CAROL | No. |
-| 9.12 | RUIZ | Nothing since? |
-| 9.13 | CAROL | I got one this morning. From her phone. |
-| 9.14 | RUIZ | What did it say? |
-| 9.15 | CAROL | It said the house is off the market. |
-
-Title.
+| ID | When | Who | Line |
+|---|---|---|---|
+| BackDoor | The back door | ELLEN | The boxes. I'd have to move every one of them. |
+| BackDoor_w |  | ELLEN (whispers) | The boxes. I'd have to move every one of them. |
+| Yard | The edge of the woods | ELLEN | Nothing out there but trees. Miles of them. |
+| Yard_w |  | ELLEN (whispers) | Nothing out there but trees. Miles of them. |
+| HandsFull | Tries the flashlight while carrying a box | ELLEN | Not with my arms full. |
+| Out1 | A switch in the power cut | ELLEN (whispers) | Nothing. The power's out. |
+| Out2 |  | ELLEN (whispers) | The whole house is dead. |
+| Out3 |  | ELLEN (whispers) | It's not the bulb. There's no power. |
+| Died | The flashlight goes out | ELLEN (whispers) | No. No, no, not now. |
+| Dead | Tries it again | ELLEN (whispers) | Dead. Dad kept spare batteries everywhere. |
+| Full | Batteries she doesn't need | ELLEN | The ones I have are fine. I know where these are. |
+| Full_w |  | ELLEN (whispers) | The ones I have are fine. I know where these are. |

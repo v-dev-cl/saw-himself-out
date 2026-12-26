@@ -20,36 +20,34 @@ enum class EChapterStart : uint8
 UENUM(BlueprintType)
 enum class EStoryBeat : uint8
 {
-	Tape,
-	Packing,
-	Message,
-	Door,
-	Tour,
-	LockUp,
-	Realtor,
+	/** An ordinary evening, packing. */
+	Evening,
+	/** 2:47 in the morning. */
+	Window,
+	/** Deputy Ruiz looks through the house. */
+	Deputy,
+	/** She wants to sweep up. */
+	Glass,
 	Hunt
 };
 
-/** What the player has said and found so far. The endings depend on it. */
+/** What the player has said and seen so far. The endings depend on it. */
 USTRUCT()
 struct FStoryFacts
 {
 	GENERATED_BODY()
 
+	/** She called 911 herself, instead of writing to her brother. */
 	UPROPERTY()
-	bool bAgreedTonight = true;
+	bool bCalled911 = true;
 
+	/** She wanted a ride to the motel. */
 	UPROPERTY()
-	bool bLetHimIn = true;
+	bool bWantedMotel = false;
 
+	/** Which of the five small things she looked at. */
 	UPROPERTY()
-	bool bSaidAlone = true;
-
-	UPROPERTY()
-	bool bCalledPolice = true;
-
-	UPROPERTY()
-	TSet<FName> Clues;
+	TSet<FName> Signs;
 };
 
 /** Options and the last safe point, kept between runs. */
@@ -82,10 +80,14 @@ public:
 	bool bHasCheckpoint = false;
 
 	UPROPERTY()
-	EStoryBeat Checkpoint = EStoryBeat::Packing;
+	EStoryBeat Checkpoint = EStoryBeat::Evening;
 
 	UPROPERTY()
 	FStoryFacts Facts;
+
+	/** Which story this was saved in. The first one had other parts, so its checkpoints mean nothing now. */
+	UPROPERTY()
+	int32 Story = 0;
 };
 
 /** Lives as long as the game runs, so it carries choices from one opening of the level to the next. */
@@ -100,7 +102,7 @@ public:
 	virtual void Init() override;
 
 	/** Opens the level again to do this next. */
-	void Begin(EChapterStart What, EStoryBeat From = EStoryBeat::Tape);
+	void Begin(EChapterStart What, EStoryBeat From = EStoryBeat::Evening);
 
 	/** What the level that is open now should do. The console variable sho.Start wins. */
 	EChapterStart GetStart() const;
@@ -128,5 +130,5 @@ private:
 	TObjectPtr<UChapterSave> Save;
 
 	EChapterStart Start = EChapterStart::Title;
-	EStoryBeat Beat = EStoryBeat::Tape;
+	EStoryBeat Beat = EStoryBeat::Evening;
 };

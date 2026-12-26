@@ -16,9 +16,9 @@ ART = os.path.join(HERE, "..", "Art")
 ONLY = set(filter(None, os.environ.get("SHO_ONLY", "").split(",")))
 # The forest gets its solid trunks from build_house.py.
 NO_COLLISION = {"FirA", "FirB", "FirC", "FirFarA", "FirFarB", "Fern", "GrassPatch", "Branches", "Curtains", "CurtainsWide", "TelevisionScreen", "Batteries", "RainDrop", "SnowFlake", "Hat", "Coat",
-                "Head_Tom", "Head_Ruiz", "Head_Deputy", "DeputyHat", "PoliceCar", "PoliceDoorLeft", "PoliceDoorRight", "PoliceWheel", "Blanket", "ChairMarks", "DoorChain",
-                "Flyers", "HatchOpen", "Key", "KeyHook", "PaperCup", "Sandwich", "Thermostat"}
-LOOPS = {"Rain_Outside", "Rain_Roof", "Wind", "TV_Static", "Radio_Static", "Tom_Breath", "Tape_Hiss", "Car_Engine", "Car_Gravel", "Siren_Near",
+                "Head_Tom", "Head_Ruiz", "Head_Deputy", "DeputyHat", "PoliceCar", "PoliceDoorLeft", "PoliceDoorRight", "PoliceWheel",
+                "HatchOpen", "Key", "KeyHook", "Thermostat", "BoxTape", "BoxTapeAgain", "Bowl", "Pot", "BrokenPane", "GlassShards"}
+LOOPS = {"Rain_Outside", "Rain_Roof", "Wind", "TV_Static", "Radio_Static", "Tom_Breath", "Car_Engine", "Car_Gravel", "Siren_Near", "Soup", "Washer",
          "Music_Title", "Music_Rescue", "Music_Hunt_1", "Music_Hunt_2", "Music_Hunt_3", "Music_Hunt_4"}
 
 assets = unreal.EditorAssetLibrary
@@ -191,15 +191,20 @@ return C * lerp(1, 0.45, Wet);
     cloth = new_material("M_Fabric", used_with_skeletal_mesh=True, two_sided=True)
     uv = node(cloth, unreal.MaterialExpressionTextureCoordinate)
     weave = picture(cloth, "Colour", uv)
-    out(custom(cloth, _BLOTCHES + "return lerp(0.4, dot(Colour, float3(0.3, 0.6, 0.1)), Pattern) * Tint * lerp(1, 0.25 + 1.1 * Noise.Rough(UV * 2.1), Dirt);", "FLOAT3", Colour=(weave, "RGB"), UV=uv,
+    # The uniforms come with a second set of UVs, which says how deep in a fold a point is.
+    out(custom(cloth, _BLOTCHES + "return lerp(0.4, dot(Colour, float3(0.3, 0.6, 0.1)), Pattern) * Tint * lerp(1, 0.25 + 1.1 * Noise.Rough(UV * Blotch), Dirt) * lerp(1, saturate(Fold.x * Fold.x * 1.15), Folds);", "FLOAT3", Colour=(weave, "RGB"), UV=uv,
+               Fold=node(cloth, unreal.MaterialExpressionTextureCoordinate, coordinate_index=1), Folds=scalar(cloth, "Folds", 0), Blotch=scalar(cloth, "Blotch", 2.1),
                Tint=vector(cloth, "Tint", (1, 1, 1)), Dirt=scalar(cloth, "Dirt", 0.5), Pattern=scalar(cloth, "Pattern", 1)), "MP_BASE_COLOR")
     out(picture(cloth, "Normal", uv, "Normal", "painted_plaster_wall_nor"), "MP_NORMAL", "RGB")
     out(scalar(cloth, "Roughness", 0.95), "MP_ROUGHNESS")
     out(scalar(cloth, "Specular", 0.15), "MP_SPECULAR")
     materials.recompile_material(cloth)
     for name, scan, tint, pattern in (("CoatCloth", "wool_boucle", (0.022, 0.020, 0.018), 0.12), ("Sack", "rough_linen", (0.042, 0.033, 0.022), 1.0), ("Trousers", "rough_linen", (0.030, 0.026, 0.022), 0.5),
-                                      ("Socks", "wool_boucle", (0.11, 0.10, 0.085), 0.6), ("Uniform", "rough_linen", (0.050, 0.031, 0.018), 0.35), ("UniformTrousers", "rough_linen", (0.17, 0.125, 0.07), 0.35)):
+                                      ("Socks", "wool_boucle", (0.11, 0.10, 0.085), 0.6)):
         instance(f"MI_{name}", cloth, {"Pattern": pattern}, {"Tint": tint}, {"Colour": f"/Game/Textures/{scan}_diff", "Normal": f"/Game/Textures/{scan}_nor"})
+    for name, tint, rough in (("Uniform", (0.105, 0.062, 0.034), 0.82), ("UniformTrousers", (0.36, 0.265, 0.15), 0.85), ("Tie", (0.020, 0.020, 0.022), 0.6), ("Patch", (0.62, 0.42, 0.12), 0.8)):
+        instance(f"MI_{name}", cloth, {"Pattern": 0.9, "Roughness": rough, "Specular": 0.25, "Dirt": 0.22, "Blotch": 0.31, "Folds": 1.0 if name.startswith("Uniform") else 0.0}, {"Tint": tint},
+                 {"Colour": "/Game/Textures/twill_diff", "Normal": "/Game/Textures/twill_nor"})
 
     glass = new_material("M_Glass", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT,
                          translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE)
@@ -437,6 +442,8 @@ def make_instances(plain, surface, glass, bulb):
     instance("MI_Coat", plain, {"Roughness": 1.0, "Specular": 0.0}, {"Colour": (0.003, 0.0028, 0.0026)})
     instance("MI_Boots", plain, {"Roughness": 0.42, "Specular": 0.4}, {"Colour": (0.010, 0.008, 0.007)})
     instance("MI_Leather", plain, {"Roughness": 0.5, "Specular": 0.4}, {"Colour": (0.006, 0.006, 0.006)})
+    instance("MI_Button", plain, {"Roughness": 0.35, "Specular": 0.5}, {"Colour": (0.020, 0.012, 0.007)})
+    instance("MI_Gear", plain, {"Roughness": 0.62, "Specular": 0.35}, {"Colour": (0.009, 0.009, 0.010)})
     instance("MI_Hands", plain, {"Roughness": 0.55, "Specular": 0.35}, {"Colour": (0.30, 0.165, 0.115)})
     instance("MI_Badge", plain, {"Roughness": 0.25, "Specular": 1.0}, {"Colour": (0.55, 0.36, 0.09)})
     instance("MI_glass", glass)

@@ -23,7 +23,7 @@ OUT = os.path.join(TOOLS, "..", "Art", "Models")
 
 SKIP = {"standing_picture_frame_01", "modern_ceiling_lamp_01",  # Didn't suit the house.
         "painted_wooden_cabinet_02"}  # Taller than the ceiling.
-KEEP_ORIGIN = {"PoliceCar", "PoliceDoorLeft", "PoliceDoorRight", "PoliceWheel"}  # Placed by the game, so they stay where they were made.
+KEEP_ORIGIN = {"BoxTape", "BoxTapeAgain", "GlassShards", "PoliceCar", "PoliceDoorLeft", "PoliceDoorRight", "PoliceWheel"}  # Placed exactly, so they stay where they were made.
 KEEP_LEFT_HALF = {"rubber_boots"}  # Comes as two pairs side by side.
 IN_FOREST = {"fir_sapling", "fir_sapling_medium", "fern_02", "grass_medium_02", "dead_tree_trunk_02", "tree_stump_01", "dry_branches_medium_01", "rock_moss_set_01"}  # See make_forest.py.
 PARTS = {"pull_chain_light_socket", "lightbulb_01"}  # Go into BareBulb.
@@ -168,6 +168,13 @@ def box(mat, x, y, z, bevel=0.006):
     return finish(obj, mat, min(bevel, min(size) * 0.45))
 
 
+def moved(obj, matrix):
+    """Blender only works out where a new object is when asked."""
+    bpy.context.view_layer.update()
+    obj.matrix_world = matrix @ obj.matrix_world
+    return obj
+
+
 def tube(mat, centre, radius, length, axis="z", taper=1.0, bevel=0.004, squash=1.0):
     bpy.ops.mesh.primitive_cone_add(vertices=40, radius1=radius, radius2=radius * taper, depth=length, location=centre)
     obj = bpy.context.object
@@ -208,7 +215,7 @@ def fridge():
         box(chrome, (-0.31, -0.285), (-0.40, -0.375), (lo, hi), 0.008)
         for z in (lo + 0.02, hi - 0.02):
             box(chrome, (-0.308, -0.287), (-0.38, -0.345), (z - 0.012, z + 0.012), 0.003)
-    # Carol's notes.
+    # Two notes.
     box(paper, (-0.02, 0.17), (-0.3525, -0.35), (1.32, 1.58), 0)
     box(paper, (0.10, 0.24), (-0.3545, -0.3525), (1.27, 1.42), 0)
     tube(red, (0.075, -0.357, 1.56), 0.013, 0.01, "y")
@@ -397,6 +404,9 @@ def rug():
     border = scanned("RugBorder", "wool_boucle", (0.20, 0.16, 0.10), 0.5, 1.0, (0.9, 1.0))
     box(border, (-0.35, 0.35), (-0.32, 0.32), (0, 0.010), 0.003)
     box(weave, (-0.30, 0.30), (-0.27, 0.27), (0.004, 0.013), 0.003)
+    # Two stripes at one end only, so you can tell when somebody has turned it round.
+    for y in (-0.215, -0.155):
+        box(border, (-0.302, 0.302), (y - 0.018, y + 0.018), (0.006, 0.0145), 0.002)
 
 
 def bare_bulb():
@@ -677,13 +687,6 @@ def police_door(side):
     writing(material("CarLetters", (0.012, 0.011, 0.010), 0.4), "SHERIFF", 0.225, (side * 0.9945 - hinge_x, -0.28 - hinge_y, 0.655), (math.pi / 2, 0, side * math.pi / 2), 0.004)
 
 
-def blanket():
-    """Folded three times, and not by anyone tidy."""
-    wool = scanned("Blanket", "wool_boucle", (0.115, 0.045, 0.036), 0.35, 0.5, (0.9, 1.0))
-    for i, (w, d, h) in enumerate(((0.52, 0.40, 0.055), (0.50, 0.385, 0.05), (0.49, 0.37, 0.045))):
-        soft_block(wool, (-w / 2 + 0.01 * i, w / 2), (-d / 2, d / 2 - 0.012 * i), (0.052 * i, 0.052 * i + h), 0.012, 40 + i)
-
-
 def police_wheel():
     """Centred on its axle, because that is what it turns around."""
     rubber, steel = material("Tyre", (0.012, 0.012, 0.012), 0.85), material("Steel", (0.28, 0.28, 0.29), 0.35, 1)
@@ -734,59 +737,18 @@ def key_hook():
         tube(brass, (x, -0.038, 0.042), 0.0035, 0.02, bevel=0)
 
 
-def flyers():
-    paper, ink = material("FlyerPaper", (0.70, 0.68, 0.60), 0.8), material("Ink", (0.02, 0.02, 0.025), 0.8)
-    red = material("InkRed", (0.38, 0.03, 0.02), 0.7)
-    for i in range(6):
-        box(paper, (-0.105 + 0.002 * (i % 3), 0.105 + 0.002 * (i % 3)), (-0.147 + 0.003 * (i % 2), 0.147 + 0.003 * (i % 2)), (i * 0.0012, i * 0.0012 + 0.001), 0)
-    flat = (0, 0, 0)
-    writing(red, "FOR SALE", 0.040, (0.002, 0.112, 0.0074), flat, 0.0001)
-    writing(ink, "418 LARCH ROAD", 0.018, (0.002, 0.076, 0.0074), flat, 0.0001)
-    m = material("FlyerPhoto", (0.5, 0.5, 0.5), 0.6)
-    image = m.node_tree.nodes.new("ShaderNodeTexImage")
-    image.image = bpy.data.images.load(os.path.join(os.path.dirname(OUT), "Pictures", "house_in_summer.jpg"))
-    m.node_tree.links.new(image.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
-    photo = mesh_of(m, [(-0.085, -0.050, 0.0075), (0.089, -0.050, 0.0075), (0.089, 0.060, 0.0075), (-0.085, 0.060, 0.0075)], [(0, 1, 2, 3)])
-    layer = photo.data.uv_layers.new(name="UVMap")
-    for loop, place in zip(layer.data, ((0, 0), (1, 0), (1, 1), (0, 1))):
-        loop.uv = place
-    writing(ink, "CAROL DIETZ REALTY", 0.015, (0.002, -0.080, 0.0074), flat, 0.0001)
-    writing(ink, "555-0186", 0.022, (0.002, -0.108, 0.0074), flat, 0.0001)
-
-
 def thermostat():
     plate, brass, face = enamel("Ivory", (0.50, 0.44, 0.30), (0.3, 0.55)), material("OldBrass", (0.25, 0.17, 0.07), 0.45, 1), material("Dial", (0.06, 0.055, 0.05), 0.3)
     tube(plate, (0, -0.004, 0.06), 0.060, 0.008, "y")
     tube(brass, (0, -0.018, 0.06), 0.047, 0.024, "y", bevel=0.006)
     tube(face, (0, -0.031, 0.06), 0.033, 0.004, "y", bevel=0.001)
-    box(material("Needle", (0.6, 0.12, 0.02), 0.5), (-0.001, 0.001), (-0.0345, -0.0325), (0.062, 0.088), 0)
-
-
-def paper_cup():
-    card, coffee = material("CupCard", (0.62, 0.60, 0.55), 0.85), material("Coffee", (0.02, 0.010, 0.005), 0.1)
-    around, corners, faces = 32, [], []
-    for r, z in ((0.027, 0), (0.0385, 0.092), (0.0395, 0.0945), (0.0365, 0.092), (0.0335, 0.070)):
-        corners += [(math.cos(2 * math.pi * i / around) * r, math.sin(2 * math.pi * i / around) * r, z) for i in range(around)]
-    for j in range(4):
-        faces += [(j * around + i, j * around + (i + 1) % around, (j + 1) * around + (i + 1) % around, (j + 1) * around + i) for i in range(around)]
-    mesh_of(card, corners, faces)
-    tube(coffee, (0, 0, 0.0695), 0.0336, 0.001, bevel=0)
-
-
-def sandwich():
-    wrap, tape = material("DeliPaper", (0.58, 0.55, 0.47), 0.7), material("DeliLabel", (0.28, 0.05, 0.03), 0.6)
-    soft_block(wrap, (-0.09, 0.09), (-0.055, 0.055), (0, 0.055), 0.012, 5)
-    box(tape, (-0.03, 0.03), (-0.02, 0.02), (0.058, 0.0665), 0.002)
-
-
-def door_chain():
-    """Hangs between two points 24 cm apart, along X."""
-    brass = material("OldBrass", (0.25, 0.17, 0.07), 0.45, 1)
-    links = 15
-    for i in range(links):
-        t = i / (links - 1)
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.0095, minor_radius=0.0022, major_segments=14, minor_segments=6, location=(-0.12 + 0.24 * t, 0, 0.05 - 0.035 * math.sin(math.pi * t)), rotation=(math.pi / 2 if i % 2 else 0.2, 0, 0))
-        finish(bpy.context.object, brass)
+    # Turned up, and the little lamp says the heating is on.
+    needle = box(material("Needle", (0.6, 0.12, 0.02), 0.5), (-0.001, 0.001), (-0.0345, -0.0325), (0.002, 0.028), 0)
+    moved(needle, Matrix.Translation((0, 0, 0.06)) @ Matrix.Rotation(-2.0, 4, "Y"))
+    lamp = material("HeatLamp", (1.0, 0.16, 0.02), 0.4)
+    lamp.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1.0, 0.10, 0.01, 1)
+    lamp.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 3.0
+    tube(lamp, (0, -0.0345, 0.040), 0.0042, 0.004, "y", bevel=0.001)
 
 
 def open_hatch():
@@ -801,25 +763,160 @@ def open_hatch():
         box(boards, (-0.29, 0.29), (0.397, 0.42), (z, z + 0.07), 0.003)
 
 
-def chair_marks():
-    """Where the feet of a heavy chair stood for thirty years."""
-    worn = material("WornWood", (0.05, 0.032, 0.02), 0.95)
-    for x in (-0.34, 0.34):
-        for y in (-0.33, 0.33):
-            tube(worn, (x, y, 0.0008), 0.030, 0.0016, bevel=0)
+def strip_of_tape(turn, across, seed):
+    """Packing tape pressed onto the scanned box: a copy of the faces under it, just above them."""
+    def make():
+        bpy.ops.import_scene.gltf(filepath=os.path.join(DOWNLOADS, "cardboard_box_01", "cardboard_box_01.gltf"))
+        obj, size, _ = join_and_place("cardboard_box_01")
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        side = Matrix.Rotation(turn, 3, "Z") @ Vector((1, 0, 0))
+        for sign in (-1, 1):
+            place = side * sign * 0.026
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=place, plane_no=side * sign, clear_outer=True)
+        # Over the top and a hand's width down both ends.
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, size[2] - 0.115), plane_no=(0, 0, -1), clear_outer=True)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0004)
+        bm.normal_update()
+        for v in bm.verts:
+            v.co += v.normal * (0.0022 + across)
+        bm.to_mesh(obj.data)
+        bm.free()
+        # The corners that tell join_and_place where the box stands.
+        finish(obj, material("PackTape", (0.30, 0.155, 0.055), 0.17))
+    return make
 
 
-def interview_table():
-    top, steel = material("TableTop", (0.20, 0.19, 0.17), 0.45), material("Steel", (0.28, 0.28, 0.29), 0.35, 1)
-    box(top, (-0.75, 0.75), (-0.40, 0.40), (0.72, 0.75), 0.006)
-    box(steel, (-0.755, 0.755), (-0.405, 0.405), (0.725, 0.740), 0.004)
-    for x in (-0.68, 0.68):
-        for y in (-0.34, 0.34):
-            tube(steel, (x, y, 0.36), 0.018, 0.72, bevel=0)
+def bowl():
+    """The one she eats from, and one like it."""
+    china, soup = enamel("Bowl", (0.50, 0.47, 0.40)), material("SoupRing", (0.30, 0.055, 0.012), 0.25)
+    around, corners, faces = 40, [], []
+    for r, z in ((0.034, 0), (0.037, 0.006), (0.060, 0.026), (0.075, 0.058), (0.0755, 0.0605), (0.072, 0.059), (0.057, 0.029), (0.030, 0.011), (0.001, 0.010)):
+        corners += [(math.cos(2 * math.pi * i / around) * r, math.sin(2 * math.pi * i / around) * r, z) for i in range(around)]
+    for j in range(8):
+        faces += [(j * around + i, j * around + (i + 1) % around, (j + 1) * around + (i + 1) % around, (j + 1) * around + i) for i in range(around)]
+    mesh_of(china, corners, faces)
+    tube(soup, (0.004, 0.002, 0.0135), 0.034, 0.003, bevel=0.001)
+    spoon = material("Chrome", (0.6, 0.6, 0.6), 0.25, 1)
+    handle = tube(spoon, (0, 0, 0), 0.0032, 0.15, "x", bevel=0.001)
+    moved(handle, Matrix.Translation((0.045, 0.012, 0.050)) @ Matrix.Rotation(-0.42, 4, "Y"))
 
 
-MADE = {"PoliceCar": police_car, "PoliceDoorLeft": lambda: police_door(1), "PoliceDoorRight": lambda: police_door(-1), "Blanket": blanket, "PoliceWheel": police_wheel, "DeputyHat": deputy_hat, "Key": key, "KeyHook": key_hook, "Flyers": flyers, "Thermostat": thermostat, "PaperCup": paper_cup, "Sandwich": sandwich,
-        "DoorChain": door_chain, "HatchOpen": open_hatch, "ChairMarks": chair_marks, "InterviewTable": interview_table,
+def pot():
+    steel, black, soup = material("Steel", (0.45, 0.45, 0.45), 0.3, 1), material("Handle", (0.01, 0.01, 0.01), 0.5), material("TomatoSoup", (0.42, 0.065, 0.012), 0.12)
+    around, corners, faces = 48, [], []
+    for r, z in ((0.090, 0), (0.095, 0.006), (0.096, 0.105), (0.099, 0.108), (0.094, 0.107), (0.092, 0.010), (0.001, 0.008)):
+        corners += [(math.cos(2 * math.pi * i / around) * r, math.sin(2 * math.pi * i / around) * r, z) for i in range(around)]
+    for j in range(6):
+        faces += [(j * around + i, j * around + (i + 1) % around, (j + 1) * around + (i + 1) % around, (j + 1) * around + i) for i in range(around)]
+    mesh_of(steel, corners, faces)
+    tube(soup, (0, 0, 0.058), 0.0928, 0.004, bevel=0)
+    tube(black, (0.175, 0, 0.088), 0.010, 0.165, "x", bevel=0.004)
+    ladle = tube(steel, (0, 0, 0), 0.004, 0.23, "x", bevel=0.001)
+    moved(ladle, Matrix.Translation((-0.045, 0.02, 0.118)) @ Matrix.Rotation(0.72, 4, "Y"))
+
+
+GLASS_WIDE, GLASS_HIGH = 1.30, 1.10  # The kitchen window in house_layout.py.
+
+
+def shard(corners, thick, lift=None, back=0.0):
+    """A flat piece of glass from its outline, in the plane of X and Z, or lying down if it gets a place."""
+    n = len(corners)
+    if lift is None:
+        points = [(x, back + side * thick / 2, z) for side in (-1, 1) for x, z in corners]
+    else:
+        points = [tuple(lift @ Vector((x, y, side * thick / 2))) for side in (-1, 1) for x, y in corners]
+    faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+    return points, faces
+
+
+def many(mat, shapes):
+    corners, faces = [], []
+    for points, sides in shapes:
+        faces += [tuple(i + len(corners) for i in side) for side in sides]
+        corners += points
+    mesh = bpy.data.meshes.new("Shards")
+    mesh.from_pydata(corners, [], faces)
+    obj = bpy.data.objects.new("Shards", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    return obj
+
+
+def broken_pane():
+    """What is left in the frame: teeth of glass all round, and the ends of the bars."""
+    import random
+    rng = random.Random(247)
+    glass, wood = material("ShardGlass", (0.42, 0.50, 0.50), 0.06), painted("SashPaint", (0.30, 0.27, 0.21), 0.5)
+    w, h, shapes = GLASS_WIDE / 2, GLASS_HIGH, []
+
+    def teeth(length, back, place):
+        at = 0.0
+        while at < length - 0.01:
+            wide = min(rng.uniform(0.05, 0.19), length - at)
+            deep = rng.uniform(0.02, 0.10) + (rng.random() < 0.22) * rng.uniform(0.05, 0.16)
+            tip = at + wide * rng.uniform(0.15, 0.85)
+            middle = at + wide * rng.uniform(0.35, 0.65)
+            shapes.append(shard([place(at, 0), place(at + wide, 0), place(max(tip, middle), deep * 0.55), place(tip, deep)], 0.003, back=back))
+            at += wide
+    # Each side a little behind the last, or the corners would flicker.
+    teeth(2 * w, 0.0, lambda a, d: (-w + a, d))
+    teeth(2 * w, 0.0007, lambda a, d: (w - a, h - d))
+    teeth(h, 0.0014, lambda a, d: (-w + d, h - a))
+    teeth(h, 0.0021, lambda a, d: (w - d, a))
+    many(glass, shapes)
+    # Snapped sticks where the bars were.
+    for x, z, dx, dz in ((0, 0.002, 0, 0.13), (0, h - 0.002, 0, -0.21), (0.002 - w, h / 2, 0.17, 0), (w - 0.002, h / 2, -0.10, 0)):
+        a, b = 0.018, 0.020
+        if dz:
+            tip = [(x - 0.006, -0.004, z + dz * 1.28), (x + 0.010, 0.006, z + dz * 1.05)]
+            points = [(x - a, -b, z), (x + a, -b, z), (x + a, b, z), (x - a, b, z), (x - a, -b, z + dz * 0.9), (x + a, -b, z + dz), (x + a, b, z + dz * 0.84), (x - a, b, z + dz)] + tip
+        else:
+            tip = [(x + dx * 1.28, -0.004, z - 0.006), (x + dx * 1.05, 0.006, z + 0.010)]
+            points = [(x, -b, z - a), (x, -b, z + a), (x, b, z + a), (x, b, z - a), (x + dx * 0.9, -b, z - a), (x + dx, -b, z + a), (x + dx * 0.84, b, z + a), (x + dx, b, z - a)] + tip
+        bm = bmesh.new()
+        for p in points:
+            bm.verts.new(p)
+        inside = bmesh.ops.convex_hull(bm, input=bm.verts[:])["geom_interior"]
+        bmesh.ops.delete(bm, geom=[v for v in inside if isinstance(v, bmesh.types.BMVert)], context="VERTS")
+        bmesh.ops.dissolve_limit(bm, angle_limit=0.01, verts=bm.verts[:], edges=bm.edges[:])
+        mesh = bpy.data.meshes.new("Stick")
+        bm.to_mesh(mesh)
+        bm.free()
+        stick = bpy.data.objects.new("Stick", mesh)
+        bpy.context.scene.collection.objects.link(stick)
+        stick.data.materials.append(wood)
+
+
+def glass_shards():
+    """All of the window, lying on the back porch. It faces away from the house."""
+    import random
+    rng = random.Random(911)
+    glass, wood = material("ShardGlass", (0.42, 0.50, 0.50), 0.06), painted("SashPaint", (0.30, 0.27, 0.21), 0.5)
+    shapes = []
+    for i in range(330):
+        far = rng.betavariate(1.7, 2.6) * 1.75
+        x, y = rng.gauss(0, 0.30 + 0.24 * far), far
+        if abs(x) > 1.15:
+            continue
+        size = rng.uniform(0.006, 0.022) if i % 3 else rng.uniform(0.03, 0.115)
+        sides = rng.choice((3, 3, 4, 5))
+        turns = sorted(rng.uniform(0, 2 * math.pi) for _ in range(sides))
+        if max(b - a for a, b in zip(turns, turns[1:] + [turns[0] + 2 * math.pi])) > 3.0:
+            turns = [2 * math.pi * k / sides + rng.uniform(-0.3, 0.3) for k in range(sides)]
+        outline = [(math.cos(t) * size * rng.uniform(0.6, 1.25), math.sin(t) * size * rng.uniform(0.6, 1.25)) for t in turns]
+        tilt = rng.gauss(0, 0.05) if size > 0.03 else rng.gauss(0, 0.16)
+        lift = Matrix.Translation((x, -y, 0.004 + abs(math.sin(tilt)) * size + rng.uniform(0, 0.004))) @ Matrix.Rotation(tilt, 4, rng.choice("XY"))
+        shapes.append(shard(outline, 0.003, lift))
+    many(glass, shapes)
+    for x, y, turn, long in ((-0.32, -0.62, 0.5, 0.52), (0.30, -0.95, -1.0, 0.44), (0.05, -1.30, 1.9, 0.36), (-0.62, -1.02, 2.7, 0.30)):
+        stick = box(wood, (-long / 2, long / 2), (-0.018, 0.018), (0, 0.034), 0.003)
+        moved(stick, Matrix.Translation((x, y, 0.004)) @ Matrix.Rotation(turn, 4, "Z"))
+
+
+MADE = {"BoxTape": strip_of_tape(0, 0, 1), "BoxTapeAgain": strip_of_tape(math.pi / 2 - 0.09, 0.0008, 2), "Bowl": bowl, "Pot": pot, "BrokenPane": broken_pane, "GlassShards": glass_shards,
+        "PoliceCar": police_car, "PoliceDoorLeft": lambda: police_door(1), "PoliceDoorRight": lambda: police_door(-1), "PoliceWheel": police_wheel, "DeputyHat": deputy_hat, "Key": key, "KeyHook": key_hook, "Thermostat": thermostat,
+        "HatchOpen": open_hatch,
         "BareBulb": bare_bulb, "Batteries": batteries, "CurtainsWide": curtains(1.8), "Curtains": curtains(1.3), "RainDrop": raindrop, "SnowFlake": snowflake, "Hat": hat, "Coat": coat, "Door": door, "Fridge": fridge, "Washer": washer, "Toilet": toilet, "Bath": bath, "Sink": sink, "Counter": counter,
         "Mattress": mattress, "HatchRug": rug, "LightSwitch": light_switch}
 

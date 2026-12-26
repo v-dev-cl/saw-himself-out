@@ -16,6 +16,8 @@ from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FACES, OUT = os.path.join(HERE, "..", "Art", "Faces"), os.path.join(HERE, "..", "Art", "Models")
+INSIDE = False  # Also the teeth and the inside of the mouth, for a head that talks.
+BEFORE, LAST_SCALE = None, None  # For voices/make_talk.py: the points as they came from Epic, and the last stretch they went through.
 N = 2048
 W, U = np.mgrid[0:N, 0:N].astype(np.float32) / N  # Across, and down from the top, as on a flattened face.
 X = np.abs(U - 0.5)
@@ -231,6 +233,24 @@ def paint(face, rng):
     return colour, normal * 0.5 + 0.5, {"bag": bag, "fold": fold, "socket": socket}
 
 
+def fat_on(co):
+    """Full cheeks, jowls, a double chin and a thick neck. Works from where a point is, and stays clear of the lips."""
+    x, y, z = np.abs(co[:, 0]), co[:, 1], co[:, 2]
+    side = np.sign(co[:, 0])
+
+    def around(at, size):
+        return np.exp(-sum(((c - a) / s) ** 2 for c, a, s in zip((x, y, z), at, size)))
+    jowl, cheek, chin = around((0.058, -0.066, 1.529), (0.028, 0.048, 0.036)), around((0.060, -0.080, 1.566), (0.028, 0.036, 0.026)), around((0, -0.082, 1.489), (0.050, 0.036, 0.016))
+    neck = np.clip((1.512 - z) / 0.030, 0, 1)
+    neck = neck * neck * (3 - 2 * neck)
+    front = np.clip((0.010 - y) / 0.060, 0, 1)
+    more = np.zeros_like(co)
+    more[:, 0] = side * (0.0125 * jowl + 0.0060 * cheek) + co[:, 0] * 0.16 * neck
+    more[:, 1] = -0.0040 * jowl - 0.0045 * cheek - 0.0170 * chin - 0.0100 * neck * front
+    more[:, 2] = -0.0055 * jowl - 0.0150 * chin
+    return more
+
+
 def reshape(co, uv, old, face):
     """Moves the bones and flesh under the paint. Everything in metres, with the face towards -Y."""
     x, w = np.abs(uv[:, 0] - 0.5), 1 - uv[:, 1]
@@ -238,10 +258,17 @@ def reshape(co, uv, old, face):
 
     def near(a, b, wide, high):
         return np.exp(-((x - a) / wide) ** 2 - ((w - b) / high) ** 2)
+    if "fat" in face:
+        # Straight down into the collar, instead of out into shoulders that would show through the shirt.
+        co = co.copy()
+        far = np.hypot(co[:, 0], co[:, 1] + 0.004)
+        less = np.where(co[:, 2] < 1.49, np.minimum(1, 0.059 / np.maximum(far, 1e-4)), 1)
+        co[:, 0] *= less
+        co[:, 1] = (co[:, 1] + 0.004) * less - 0.004
     out = co.copy()
     # Out is towards the front or the side, whichever way that part of the face looks.
     out[:, 1] -= old * (0.0032 * near(0.10, 0.335, 0.08, 0.022) + 0.0024 * near(0.115, 0.432, 0.045, 0.012) - 0.0040 * near(0.118, 0.565, 0.018, 0.045))
-    out[:, 0] -= side * old * 0.0062 * near(0.215, 0.565, 0.060, 0.050)
+    out[:, 0] -= side * old * max(0, 1 - face.get("fat", 0)) * 0.0062 * near(0.215, 0.565, 0.060, 0.050)  # Hollow cheeks.
     out[:, 0] += side * old * (0.0042 * near(0.205, 0.695, 0.060, 0.040) + 0.0030 * near(0.235, 0.455, 0.05, 0.03))
     out[:, 2] -= old * (0.0040 * near(0.17, 0.70, 0.07, 0.05) + 0.0022 * near(0.09, 0.61, 0.02, 0.02) + 0.0016 * near(0.15, 0.36, 0.03, 0.02))
     nose = near(0, 0.485, 0.055, 0.045)
@@ -250,6 +277,7 @@ def reshape(co, uv, old, face):
     out[:, 2] -= 0.0035 * face["nose"] * near(0, 0.500, 0.045, 0.030)
     ear = np.exp(-((x - 0.36) / 0.055) ** 2 - ((w - 0.46) / 0.12) ** 2)
     out[:, 0] += side * 0.004 * old * ear
+    out += face.get("fat", 0) * fat_on(co)
     centre = 1.560
     jaw = near(0.10, 0.70, 0.20, 0.09)
     out[:, 0] *= 1 + face["jaw"] * jaw
@@ -277,10 +305,10 @@ def eye_picture(rng, iris_at, iris_radius, tint):
 FACES_OF = {
     "Tom": dict(age=1.0, skin=(0.40, 0.235, 0.165), lips=(0.26, 0.115, 0.10), hair=(0.125, 0.115, 0.105), brows=(0.085, 0.072, 0.060), beard=(0.20, 0.19, 0.18), stubble=0.95, moustache=False,
                 nose=1.0, jaw=0.02, wide=1.0, long=1.045, eyes=(0.75, 0.95, 1.15)),
-    "Ruiz": dict(age=0.55, skin=(0.30, 0.155, 0.090), lips=(0.20, 0.085, 0.07), hair=(0.012, 0.010, 0.009), brows=(0.014, 0.011, 0.009), beard=(0.05, 0.045, 0.045), stubble=0.35, moustache=True,
-                 nose=0.6, jaw=0.05, wide=1.045, long=1.0, eyes=(0.8, 0.6, 0.45)),
+    "Ruiz": dict(age=0.55, skin=(0.245, 0.122, 0.069), lips=(0.20, 0.085, 0.07), hair=(0.012, 0.010, 0.009), brows=(0.014, 0.011, 0.009), beard=(0.05, 0.045, 0.045), stubble=0.35, moustache=True,
+                 nose=0.6, jaw=0.05, fat=1.7, wide=1.045, long=1.0, eyes=(0.8, 0.6, 0.45)),
     "Deputy": dict(age=0.12, skin=(0.42, 0.25, 0.175), lips=(0.30, 0.13, 0.11), hair=(0.055, 0.032, 0.016), brows=(0.050, 0.030, 0.016), beard=(0.12, 0.085, 0.06), stubble=0.25, moustache=False,
-                   nose=0.1, jaw=0.035, wide=0.985, long=1.02, eyes=(0.8, 0.95, 0.9)),
+                   nose=0.1, jaw=0.035, fat=0.9, wide=1.0, long=1.02, eyes=(0.8, 0.95, 0.9)),
 }
 
 
@@ -298,12 +326,14 @@ def make(name, face):
     for o in [o for o in bpy.data.objects if o is not obj]:
         bpy.data.objects.remove(o)
     names = [m.name for m in obj.data.materials]
-    keep = {next(i for i, n in enumerate(names) if n.startswith(part)): new for new, part in enumerate(("head_shader", "eyeLeft", "eyeRight"))}
+    keep = {next(i for i, n in enumerate(names) if n.startswith(part)): new for new, part in enumerate(("head_shader", "eyeLeft", "eyeRight") + (("teeth_shader",) if INSIDE else ()))}
     import bmesh
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     # The collar hides everything below the neck.
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index not in keep or max(v.co.z for v in f.verts) < 1.452], context="FACES")
+    # An open shirt collar hides less than a coat, so a deputy keeps more of his neck.
+    lowest = 1.405 if "fat" in face else 1.452
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index not in keep or max(v.co.z for v in f.verts) < lowest], context="FACES")
     for f in bm.faces:
         f.material_index = keep[f.material_index]
         f.smooth = True
@@ -323,6 +353,8 @@ def make(name, face):
             v = mesh.loops[i].vertex_index
             uv[v] = layer[i].uv
             part[v] = p.material_index
+    global BEFORE, LAST_SCALE
+    BEFORE, LAST_SCALE = co.copy(), (1.045 * face["wide"], 1.045, 1.045 * face["long"])
     # Where the iris sits: the frontmost point of the eyeball.
     eye = np.flatnonzero(part == 1)
     front = eye[np.argmin(co[eye][:, 1])]
@@ -332,7 +364,7 @@ def make(name, face):
     colour, normal, _ = paint(face, rng)
     skin = part == 0
     co[skin] = reshape(co[skin], uv[skin], face["age"], face)
-    for side in (1, 2):
+    for side in (1, 2, 3):
         which = part == side
         co[which, 0] *= face["wide"]
         co[which, 2] = 1.560 + (co[which, 2] - 1.560) * face["long"]
@@ -342,7 +374,9 @@ def make(name, face):
     eyes = surface("Eyes", eye_picture(rng, (uv[front][0], 1 - uv[front][1]), radius, face["eyes"]), rough=0.06)
     mesh.materials.append(eyes)
     # Swapping materials forgets which face had which.
-    mesh.polygons.foreach_set("material_index", (sides > 0).astype(np.int32))
+    mesh.polygons.foreach_set("material_index", np.where(sides == 3, 2, sides > 0).astype(np.int32))
+    if INSIDE:
+        mesh.materials.append(surface("Teeth", picture("TeethColour", load("T_Teeth_BaseColor") ** 2.2 * np.array((0.62, 0.52, 0.40)), True, load("T_Teeth_BaseColor").shape[0]), rough=0.35))
     # Around the head bone of Unreal's mannequin, which is where the game hangs it.
     from mathutils import Matrix
     mesh.transform(Matrix.Scale(1.045, 4) @ Matrix.Translation((0, 0.0092, -1.5449)))

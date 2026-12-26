@@ -80,15 +80,6 @@ void ADoorActor::SetStoryUse(const FText& Prompt, TFunction<void()> Use)
 	StoryUse = MoveTemp(Use);
 }
 
-void ADoorActor::SetAjar(float Amount)
-{
-	if (Amount > 0.f)
-	{
-		SetOpen(true);
-	}
-	OpenLimit = Amount > 0.f ? Amount : 1.f;
-}
-
 void ADoorActor::Interact_Implementation(APawn* User)
 {
 	if (!StoryPrompt.IsEmpty() && StoryUse)
@@ -125,7 +116,6 @@ void ADoorActor::SetOpen(bool bOpen)
 	}
 	bWantsOpen = bOpen;
 	bLocked = false;
-	OpenLimit = 1.f;
 
 	// A moving door passes through people, so nobody gets trapped or shoved in the narrow hall.
 	Leaf->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -216,7 +206,7 @@ void ADoorActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	const float Target = bWantsOpen ? OpenLimit : 0.f;
+	const float Target = bWantsOpen ? 1.f : 0.f;
 	OpenAmount = FMath::FInterpConstantTo(OpenAmount, Target, DeltaSeconds, 1.f / SwingSeconds);
 	Hinge->SetRelativeRotation(FRotator(0.f, OpenAngle * FMath::SmoothStep(0.f, 1.f, OpenAmount), 0.f));
 

@@ -1,4 +1,5 @@
 * text=auto
 *.jpg binary
+*.wav binary
 # A script rewrites this one with plain line ends.
 Tools/models.json text eol=lf

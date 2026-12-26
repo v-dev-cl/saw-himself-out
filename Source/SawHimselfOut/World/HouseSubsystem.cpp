@@ -91,7 +91,7 @@ EGroundKind UHouseSubsystem::GetGroundAt(const FVector& Feet, const AActor* Walk
 	return Drive.IsInside(Here) || CarSpace.IsInside(Here) ? EGroundKind::Gravel : EGroundKind::Leaves;
 }
 
-bool UHouseSubsystem::PlayStep(const TCHAR* Who, const FVector& Feet, float Volume, float Reach, const AActor* Walker)
+bool UHouseSubsystem::PlayStep(const TCHAR* Who, const FVector& Feet, float Volume, float Reach, const AActor* Walker, bool bOverLoudBoard)
 {
 	const EGroundKind Ground = GetGroundAt(Feet, Walker);
 	const int32 Count = Ground == EGroundKind::Wood ? 6 : 5;
@@ -104,8 +104,7 @@ bool UHouseSubsystem::PlayStep(const TCHAR* Who, const FVector& Feet, float Volu
 	PlaySoundAt(LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), *Name, *Name)), Feet, Volume, Reach, Pitch);
 
 	// Halfway down the hall. She used to jump over it.
-	const FVector LoudBoard(520.0, 575.0, 0.0);
-	if (Ground != EGroundKind::Wood || FVector::DistSquared2D(Feet, LoudBoard) > FMath::Square(38.0))
+	if (bOverLoudBoard || Ground != EGroundKind::Wood || FVector::DistSquared2D(Feet, LoudBoard) > FMath::Square(38.0))
 	{
 		return false;
 	}

@@ -2,8 +2,9 @@
 
 Copyright (c) 2026 The author of Saw Himself Out. All rights not given here are reserved.
 
-This is about the title, the story, the characters, the dialogue and other written lines of *Saw Himself Out*, the documents in `design`, and
-the pictures in `pictures` and `Art/Pictures`. It includes the lines of dialogue inside the files in `Source`.
+This is about the title, the story, the characters, the dialogue and other written lines of *Saw Himself Out*, the documents in `design`,
+the pictures in `pictures` and `Art/Pictures`, and the recordings in `Art/Voices`. It includes the lines of dialogue inside the files in `Source`
+and `Tools/voices/lines.json`.
 
 **You may:**
 
@@ -13,7 +14,7 @@ the pictures in `pictures` and `Art/Pictures`. It includes the lines of dialogue
 
 **You may not, without permission:**
 
-- sell the story, the characters, the dialogue or the pictures, or a game that has them
+- sell the story, the characters, the dialogue, the recordings or the pictures, or a game that has them
 - put them in another game
 - publish a changed version of the game anywhere else than in such a fork
 

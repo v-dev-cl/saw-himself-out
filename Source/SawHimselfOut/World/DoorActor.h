@@ -75,9 +75,6 @@ public:
 	/** Makes using the door do something else, such as answering a knock. An empty prompt goes back to normal. */
 	void SetStoryUse(const FText& Prompt, TFunction<void()> Use);
 
-	/** Opens it only this far, from 0 to 1, as if a chain held it. */
-	void SetAjar(float Amount);
-
 	UPROPERTY(BlueprintAssignable, Category = "Door")
 	FDoorEventSignature OnDoorEvent;
 
@@ -126,7 +123,6 @@ private:
 
 	FText StoryPrompt;
 	TFunction<void()> StoryUse;
-	float OpenLimit = 1.f;
 	bool bWantsOpen = false;
 	bool bLocked = false;
 	float OpenAmount = 0.f;

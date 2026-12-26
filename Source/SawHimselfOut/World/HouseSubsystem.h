@@ -28,6 +28,9 @@ class SAWHIMSELFOUT_API UHouseSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	/** The board in the hall that gives everyone away. */
+	inline static const FVector LoudBoard{520.0, 575.0, 0.0};
+
 	static UHouseSubsystem* Get(const UObject* WorldContext);
 
 	UFUNCTION(BlueprintCallable, Category = "House")
@@ -49,8 +52,8 @@ public:
 	EGroundKind GetGroundAt(const FVector& Feet, const AActor* Walker) const;
 
 	/** The sound of one step, by who takes it and what they step on. Who is "Ellen" or "Tom", who also walks like the deputies.
-	 *  Returns true if it was the loud floorboard in the hall. */
-	bool PlayStep(const TCHAR* Who, const FVector& Feet, float Volume, float Reach, const AActor* Walker);
+	 *  Returns true if it was the loud floorboard in the hall. Whoever knows it can step over it. */
+	bool PlayStep(const TCHAR* Who, const FVector& Feet, float Volume, float Reach, const AActor* Walker, bool bOverLoudBoard = false);
 
 	/** True if a lamp that is on shines on this point. */
 	bool IsLitByLamp(const FVector& Point, const AActor* Ignore) const;

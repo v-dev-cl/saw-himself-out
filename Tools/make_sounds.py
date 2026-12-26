@@ -265,12 +265,6 @@ def visitor_at_the_door():
         add(below, loud * level(band(np.pad(knock(1.0), (0, 9000)), 70, 520), 1.0), at)
         add(below, loud * thud(58, 0.12, 0.05, 0.8), at)
     save("Knock_Below", level(below, 0.8))
-    chain = np.zeros(int(0.9 * RATE))
-    for at in np.sort(rng.uniform(0, 0.6, 16)):
-        t = seconds(0.09)
-        ring = sum(np.sin(2 * np.pi * p * rng.uniform(0.9, 1.1) * t) for p in (2900, 4300, 6100)) * np.exp(-t / 0.018)
-        add(chain, ring * rng.uniform(0.2, 1), at)
-    save("Door_Chain", level(chain, 0.35))
     keys = np.zeros(int(1.0 * RATE))
     for at in np.concatenate([rng.uniform(0, 0.25, 9), rng.uniform(0.45, 0.6, 5)]):
         t = seconds(0.16)
@@ -309,10 +303,6 @@ def phone():
 
 
 def tape():
-    n = 8
-    hiss = level(band(noise(n), 1500, 9000), 0.16) + 0.05 * np.sin(2 * np.pi * 60 * seconds(n)) + 0.03 * np.sin(2 * np.pi * 180 * seconds(n))
-    motor = level(band(noise(n), 200, 700), 0.05) * (1 + 0.5 * np.sin(2 * np.pi * 6.25 * seconds(n)))
-    save("Tape_Hiss", loop(hiss + motor, 0.75))
     t = seconds(0.9)
     tear = level(band(noise(0.9), 300, 8000), 1.0) * (np.repeat(rng.uniform(0, 1, 60), len(t) // 60 + 1)[: len(t)] ** 2) * np.interp(t, [0, 0.03, 0.6, 0.9], [0, 1, 0.7, 0])
     slip = np.sin(2 * np.pi * np.cumsum(np.interp(t, [0, 0.25, 0.9], [900, 90, 300])) / RATE) * np.exp(-t / 0.3)
@@ -361,7 +351,117 @@ def police():
     save("Siren_Near", level(band(near, 400, 5200), 0.6))
 
 
+def ring(pitches, last, length=0.5):
+    """Something hard and small, struck once."""
+    t = seconds(length)
+    return level(sum(np.sin(2 * np.pi * p * rng.uniform(0.97, 1.03) * t) * np.exp(-t / (last * rng.uniform(0.6, 1.2))) for p in pitches), 1.0)
+
+
+def the_window():
+    """Breaks once in the whole game, so it has to be right: the blow, the pane, and then it rains glass on wood."""
+    out = np.zeros(int(3.2 * RATE))
+    add(out, thud(88, 0.06, 1.2, 0.9), 0)
+    t = seconds(0.5)
+    add(out, level(band(noise(0.5), 1800, 14000) * np.exp(-t / 0.055), 1.0), 0.004)
+    add(out, level(band(noise(0.5), 500, 3500) * np.exp(-t / 0.03), 0.7), 0.0)
+    for _ in range(46):
+        add(out, ring(rng.uniform(1900, 9500, 4), rng.uniform(0.02, 0.09)) * rng.uniform(0.1, 0.55), abs(rng.normal(0.02, 0.07)))
+    for _ in range(150):
+        at = 0.22 + rng.gamma(1.6, 0.26)
+        if at < 2.7:
+            loud = rng.uniform(0.05, 1) ** 2 * np.exp(-(at - 0.2) / 0.7)
+            add(out, ring(rng.uniform(2400, 11000, 3), rng.uniform(0.008, 0.045), 0.3) * 0.55 * loud, at)
+            add(out, thud(rng.uniform(170, 320), 0.02, 1.0, 0.16) * loud, at)
+    save("Glass_Break", level(np.tanh(1.5 * level(out, 1.0)), 0.95))
+
+
+def night_time():
+    """Somebody who is looking for something, and takes his time."""
+    for i in (1, 2, 3):
+        drawer = np.zeros(int(3.4 * RATE))
+        t = seconds(0.75)
+        slide = band(noise(0.75), 180, 1900) * np.interp(t, [0, 0.08, 0.6, 0.75], [0, 1, 0.7, 0]) * np.clip(1 + 0.6 * band(noise(0.75), 9, 40) / 0.03, 0.2, 2)
+        add(drawer, level(slide, 0.5), 0)
+        add(drawer, thud(rng.uniform(100, 130), 0.04, 0.8, 0.45), 0.72)
+        for _ in range(rng.integers(6, 12)):
+            add(drawer, ring(rng.uniform(900, 5200, 4), rng.uniform(0.01, 0.05), 0.25) * rng.uniform(0.05, 0.3), rng.uniform(0.95, 2.3))
+            add(drawer, thud(rng.uniform(140, 260), 0.02, 1.2, rng.uniform(0.05, 0.22)), rng.uniform(0.95, 2.3))
+        add(drawer, level(slide[::-1], 0.42), 2.45)
+        add(drawer, thud(rng.uniform(95, 115), 0.05, 0.7, 0.6), 3.12 - 0.05 * i)
+        save(f"Drawer_{i}", level(drawer, 0.6))
+    # A board with nothing under it. Only once, and nobody says anything.
+    hollow = np.zeros(int(1.0 * RATE))
+    add(hollow, thud(62, 0.13, 0.25, 1.0), 0)
+    add(hollow, 0.35 * thud(93, 0.09, 0.1, 1.0), 0.004)
+    add(hollow, 0.25 * creak(0.5, 80, 60, 0.6), 0.06)
+    save("Hollow", level(hollow, 0.7))
+
+
+def chores():
+    n = 1.5
+    t = seconds(n)
+    pull = level(band(noise(n), 700, 9000), 1.0) * np.interp(t, [0, 0.05, 0.85, 0.95, n], [0, 0.8, 1, 0, 0]) * (1 + 0.6 * np.sign(np.sin(2 * np.pi * np.cumsum(np.interp(t, [0, 0.9, n], [150, 260, 260])) / RATE)))
+    add(pull, 1.1 * click(1.0, 2600), 0.97)
+    add(pull, thud(120, 0.04, 0.9, 0.3), 1.12)
+    save("Tape_Rip", level(pull, 0.6))
+
+    knob = np.zeros(int(1.2 * RATE))
+    add(knob, thud(260, 0.02, 1.2, 0.5), 0)
+    add(knob, click(0.6, 1500), 0.10)
+    add(knob, ring((820, 1730, 2900), 0.06) * 0.35, 0.42)
+    save("Stove_On", level(knob, 0.5))
+
+    n = 7
+    simmer = np.zeros(int(n * RATE))
+    for _ in range(420):
+        s = seconds(0.09)
+        rise = np.interp(s, [0, 0.09], [rng.uniform(170, 420), rng.uniform(420, 900)])
+        add(simmer, np.sin(2 * np.pi * np.cumsum(rise) / RATE) * np.sin(np.pi * s / 0.09) * rng.uniform(0.05, 1) ** 2, rng.uniform(0, n - 0.1))
+    save("Soup", level(loop(level(simmer, 0.7) + level(band(noise(n), 1500, 6000), 0.10), 0.7), 0.45))
+
+    n = 8
+    t = seconds(n)
+    drum = 1 + 0.45 * np.sin(2 * np.pi * 0.875 * t)
+    slosh = level(band(noise(n), 250, 2200), 0.55) * drum
+    motor = sum(np.sin(2 * np.pi * 58.0 * k * t + k) / k for k in range(1, 7))
+    knocks = np.zeros(len(t))
+    for i in range(7):
+        add(knocks, thud(74, 0.07, 0.4, 0.5), i / 0.875 + 0.2)
+    save("Washer", level(loop(slosh + 0.10 * motor + knocks, 0.8), 0.5))
+    done = np.zeros(int(1.6 * RATE))
+    add(done, thud(74, 0.08, 0.7, 0.8), 0)
+    add(done, level(band(np.sign(np.sin(2 * np.pi * 118 * seconds(0.9))), 100, 1400), 0.6) * np.minimum(1, seconds(0.9) * 80), 0.35)
+    save("Washer_Done", level(done, 0.55))
+
+    n = 4.5
+    t = seconds(n)
+    water = level(band(noise(n), 900, 7000), 0.45) + level(drops(n, 700, 700, 3200, 0.007), 0.35)
+    brush = level(band(noise(n), 2500, 8000), 0.5) * np.clip(np.sin(2 * np.pi * 3.6 * t), 0, 1) ** 0.7 * np.interp(t, [0, 1.1, 1.2, 4.1, 4.2, n], [0, 0, 1, 1, 0, 0])
+    save("Brush_Teeth", level(water * np.interp(t, [0, 0.1, 1.0, 1.15, 3.9, 4.0, n], [0, 1, 1, 0.12, 0.12, 1, 0]) + brush, 0.45))
+
+    eat = np.zeros(int(2.6 * RATE))
+    for at, loud in ((0.0, 0.7), (0.55, 0.35), (1.15, 0.45), (1.9, 1.0)):
+        add(eat, ring(rng.uniform(1700, 5200, 5), 0.05) * loud, at)
+    save("Bowl", level(eat, 0.4))
+    put = np.zeros(int(1.0 * RATE))
+    add(put, thud(230, 0.03, 1.0, 0.5), 0)
+    add(put, ring((1250, 2380, 3900, 5600), 0.10) * 0.8, 0.005)
+    add(put, ring((1420, 2700, 4300), 0.07) * 0.5, 0.09)
+    save("Bowl_Sink", level(put, 0.5))
+
+    t = seconds(1.4)
+    cloth = level(band(noise(1.4), 350, 3600), 1.0) * np.clip(band(noise(1.4), 3, 12) / 0.02, 0, 1.4) * np.sin(np.pi * t / 1.4) ** 0.7
+    add(cloth, thud(70, 0.12, 0.3, 0.5), 0.25)
+    save("Lie_Down", level(cloth, 0.45))
+    bag = level(band(noise(0.8), 1500, 9000), 1.0) * np.clip(band(noise(0.8), 8, 45) / 0.03, 0, 1.6) * np.hanning(int(0.8 * RATE))
+    add(bag, thud(120, 0.06, 0.8, 0.5), 0.35)
+    save("Bag", level(bag, 0.5))
+    sweep = level(band(noise(0.9), 900, 6500), 1.0) * np.interp(seconds(0.9), [0, 0.25, 0.7, 0.9], [0, 1, 0.5, 0])
+    save("Broom", level(sweep, 0.35))
+
+
 os.makedirs(OUT, exist_ok=True)
-for make in (rain, steps, tom, doors, house, static, help_coming, visitor_at_the_door, phone, tape, police):
+for make in (rain, steps, tom, doors, house, static, help_coming, visitor_at_the_door, phone, tape, police,
+             the_window, night_time, chores):  # New ones go last, or all the others change.
     make()
 print("SOUNDS_OK", len(os.listdir(OUT)))

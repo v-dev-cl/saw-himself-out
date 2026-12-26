@@ -8,6 +8,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundBase.h"
 #include "UI/ChapterHUD.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "World/HouseSubsystem.h"
 
@@ -53,6 +54,8 @@ ALampActor::ALampActor()
 	Bulb->SetStaticMesh(Sphere.Object);
 	Bulb->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Bulb->SetCastShadow(false);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Milky(TEXT("/Game/Materials/MI_trim.MI_trim"));
+	DeadBulb = Milky.Object;
 
 	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
 	Light->SetupAttachment(Body);
@@ -105,6 +108,15 @@ void ALampActor::Refresh()
 	const bool bShining = IsShining();
 	Light->SetVisibility(bShining);
 	Bulb->SetVisibility(bShining);
+	// The desk lamp comes with a bulb that glows, power or not.
+	const TArray<FName> Slots = Body->GetMaterialSlotNames();
+	for (int32 i = 0; i < Slots.Num(); ++i)
+	{
+		if (Slots[i].ToString().EndsWith(TEXT("_light")))
+		{
+			Body->SetMaterial(i, bShining ? nullptr : DeadBulb.Get());
+		}
+	}
 }
 
 bool ALampActor::Illuminates(const FVector& Point, const AActor* Ignore) const

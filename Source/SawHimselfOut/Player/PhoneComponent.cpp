@@ -69,9 +69,14 @@ bool UPhoneComponent::IsGlowing() const
 	return bReading || GetWorld()->GetTimeSeconds() < GlowUntil;
 }
 
+bool UPhoneComponent::ShowsMessages() const
+{
+	return bReading || GetHold() > 0.f || GetWorld()->GetTimeSeconds() < ShownUntil;
+}
+
 bool UPhoneComponent::IsShown() const
 {
-	return bReading || !Call.IsEmpty() || GetHold() > 0.f || GetWorld()->GetTimeSeconds() < ShownUntil;
+	return !Call.IsEmpty() || ShowsMessages();
 }
 
 void UPhoneComponent::SetHolding(bool bHold)
