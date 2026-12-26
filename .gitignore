@@ -1,0 +1,13 @@
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.slnx
+__pycache__/
+Builds/
+# The game's files, which are not public.
+Art/
+Content/
